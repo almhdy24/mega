@@ -39,7 +39,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           !vm.renewing &&
           TickerMode.of(context) &&
           ModalRoute.of(context)?.isCurrent == true) {
-        vm.refresh();
+        _resume();
       }
     });
     await vm.settings.reloadNativeSettings();
@@ -197,6 +197,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               ),
             ] else if (status == UsageResultStatus.unsupported)
               Text(l.usageMobileUnsupported)
+            else if (vm.readingsDelayed)
+              Text(l.noReading)
             else if (status == UsageResultStatus.error)
               Text(l.readError, style: TextStyle(color: colors.error)),
 
@@ -217,7 +219,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 spacing: 8,
                 children: [
                   Text(expired ? l.homeBundleExpired : l.homeRemaining, style: text.titleMedium),
-                  if (!expired)
+                  if (!expired && !period.start.isAfter(checked))
                     Text(l.homeDaysLeft(period.daysLeft(checked)), style: text.titleMedium),
                 ],
               ),
@@ -279,7 +281,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     ),
                   ),
                 ),
-              ] else if (!expired && status == UsageResultStatus.ok)
+              ] else if (!expired && status == UsageResultStatus.ok && !vm.readingsDelayed)
                 Text(l.noReading),
               Align(
                 alignment: AlignmentDirectional.centerEnd,
@@ -334,16 +336,29 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         .map((d) => mobile ? d.mobileTotal : d.wifiTotal)
                         .whereType<int>();
                     final total = values.isEmpty ? null : values.reduce((a, b) => a + b);
-                    return Text(
-                      '${mobile ? l.usageMobile : l.usageWifi} · ${bytes(total)}'
-                      '${values.length < vm.historyDays ? " · ${l.partial}" : ""}',
+                    return Row(
+                      children: [
+                        Icon(
+                          Icons.square_rounded,
+                          size: 14,
+                          color: mobile ? colors.primary : colors.secondary,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            '${mobile ? l.usageMobile : l.usageWifi} · ${bytes(total)}'
+                            '${values.length < vm.historyDays ? " · ${l.partial}" : ""}',
+                          ),
+                        ),
+                      ],
                     );
                   },
                 ),
               const SizedBox(height: 12),
               if (history.length == vm.historyDays &&
                   history.every((d) => d.mobileTotal != null && d.wifiTotal != null))
-                UsageBarChart(data: history, isArabic: ar),
+                if (history.any((d) => d.mobileTotal! > 0 || d.wifiTotal! > 0))
+                  UsageBarChart(data: history, isArabic: ar),
               ExpansionTile(
                 tilePadding: EdgeInsets.zero,
                 title: Text(l.history),

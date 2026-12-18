@@ -1,138 +1,41 @@
 # MEGA | ميقا 🇸🇩
 
-> **ميقابايتك محسوبة** · Every byte counts  
-> **Owner**: Elmahdi Dev · **License**: MIT · **Target Platform**: Android (minSdk 26+)
+MEGA helps you stretch a prepaid mobile bundle until it expires. Enter its size, activation date and validity, then optionally keep some MB aside for essentials. Home shows what Android recorded, how much may remain, and a suggested limit for the rest of today. The app works offline in Arabic and English, without accounts or ads.
 
----
+يساعدك ميقا على توزيع باقة الجوال حتى نهاية صلاحيتها. أدخل سعة الباقة وتاريخ البدء والمدة، واترك احتياطياً للضروريات إن أردت. تعرّف على الاستهلاك المسجّل في أندرويد والمتبقي التقديري وما يمكنك استخدامه لبقية اليوم. يعمل التطبيق دون إنترنت أو حسابات أو إعلانات.
 
-## English Overview
+## Using MEGA
 
-**MEGA** is a 100% free, open-source, ultra-lightweight Android app built with Flutter and Kotlin to test internet speed and accurately monitor data consumption. It was built specifically as a reliable, honest alternative to bloated, ad-filled proprietary network tools.
+- Grant Usage Access to read device network statistics. Notification access is optional.
+- Enter the size in MB or GB. MEGA uses 1,024 bytes per KB and 1,024 MB per GB. Check your operator's unit conventions. Choose 1, 7 or 30 days or set a custom duration in Settings. Each day is 24 hours. The default start is the time you save. Selecting a date uses local midnight.
+- If your bundle repeats, enable automatic tracking. Manual renewal closes the previous interval at the earlier of now or expiry. Neither action buys data. Changing the setup edits the current plan.
+- The suggested allowance takes the balance at the start of today, sets aside your reserve, and divides the rest by the time until expiry. It allocates only the part of that time falling today, then subtracts today's in-bundle spending once. Unused allowance is redistributed tomorrow. The pace warning compares the share of spendable data used with the share of time elapsed.
+- Example: with 600 MB left at midnight, 100 MB reserved and five full days left, today's plan starts at 100 MB. After using 40 MB, the suggestion drops to 60 MB. MEGA cannot block traffic or protect the reserve automatically.
+- Check today's visible mobile apps, then open Android app details to review background data controls where supported. The list excludes unresolved and shared identities and can omit system, VPN and tethered traffic.
+- Choose percentage alerts. Only the highest newly crossed threshold is delivered per check. Non-urgent alerts wait during 22:00–07:00. Optional live monitoring uses an ongoing notification. You can stop it from the notification and choose whether to start after reboot.
 
-### Core Principles
-- **100% Free & Open Source**: No ads, subscriptions, logins, accounts, analytics, or background telemetry.
-- **Offline-First**: Usage history and data logs are stored locally on your device via SQLite.
-- **Ultra-Lightweight**: Target arm64 release APK size is **< 10 MB**.
-- **Privacy First**: Network usage stats are read directly from Android's `NetworkStatsManager` via a local platform channel. No user data ever leaves your device.
+## What the readings mean
 
----
+Android estimates can lag, especially near activation or expiry. All SIMs are combined. Carrier exemptions, rounding and retention limits can affect results. An Android reading of zero is distinct from unavailable counters, but Android cannot confirm that every recent byte has been accounted for. Verify the carrier balance before spending the last of a bundle.
 
-## نظرة عامة بالعربية
+| Source | Role |
+| --- | --- |
+| [NetworkStatsManager](https://developer.android.com/reference/android/app/usage/NetworkStatsManager) | Device RX + TX for mobile and Wi-Fi independently. Home, alerts and live usage use timestamp boundaries. Per-UID mobile summaries are queried on demand and never added to device totals. |
+| [TrafficStats](https://developer.android.com/reference/android/net/TrafficStats) | Speed only, from two monotonic samples. A reset or unsupported counter invalidates the sample. Mobile mode never falls back to all networks. |
+| [UsageStatsManager](https://developer.android.com/reference/android/app/usage/UsageStatsManager) | App activity is not a byte counter. MEGA checks the Usage Access app-op and reads network statistics. |
+| SQLite and shared preferences | Local daily snapshots, archived intervals and plan settings. Daily readings retain the largest observed pair per transport. They are not added to live bundle readings. Six most recent bundles are shown. Missing or partial historical readings are labelled. |
+| [WorkManager](https://developer.android.com/develop/background-work/background-tasks/persistent/getting-started/define-work) | Periodic alerts with a 15-minute minimum interval. Android power management may delay checks. Screen-off speed polling is opt-in. |
 
-**ميقا (MEGA)** هو تطبيق أندرويد مجاني ومفتوح المصدر وخفيف للغاية، مبني باستخدام Flutter و Kotlin لاختبار سرعة الإنترنت ومراقبة استهلاك البيانات بدقة. صُمم التطبيق كبديل سوداني وعربي خالص لأدوات قياس السرعة التجارية الممتلئة بالإعلانات والتتبع.
+Android 8 and 8.1 (API 26–27) can show Wi-Fi history and supported speed counters. Mobile history is unavailable without a reliable all-mobile query. [Android 9 AOSP](https://github.com/aosp-mirror/platform_frameworks_base/blob/android-9.0.0_r1/core/java/android/app/usage/NetworkStatsManager.java#L473) supports a null-subscriber wildcard. Android 10+ documents the all-mobile query. No SIM identifier or phone permission is requested.
 
-### المبادئ الأساسية
-- **مجاني 100% ومفتوح المصدر**: لا إعلانات، لا حسابات، لا تتبع، ولا جمع لأي بيانات شخصية.
-- **يعمل بدون إنترنت (Offline-First)**: يتم حفظ سجل الاستهلاك واختبارات السرعة محلياً في قاعدة بيانات SQLite داخل هاتفك.
-- **حجم فائق الصغر**: حجم ملف التثبيت (arm64 APK) **أقل من 10 ميجابايت**.
-- **أقصى درجات الخصوصية**: يتم استخراج إحصائيات الاستهلاك مباشرة عبر نظام أندرويد (`NetworkStatsManager`) دون إرسال أي معلومة خارج هاتفك على الإطلاق.
+There is no speed-test client. The standalone legacy speedtest.php can transfer significant data and is not used by MEGA. The main app manifest does not request Internet access. Debug and profile builds retain Flutter development permissions.
 
----
+## Development
 
-## Features (v1.0 MVP) | المميزات
+Flutter, Material 3, Provider, sqflite and Kotlin. Localized strings live in lib/l10n. Database migrations are sequential in lib/core/db/migrations.dart. Native channels, alerts and the foreground service are under android/app/src/main/kotlin/com/elmahdi/mega.
 
-1. **Internet Speed Test | اختبار سرعة الإنترنت**:
-   - Pure Dart implementation using standard `HttpClient` (zero bloated native dependencies).
-   - Measures Ping, Jitter, Download speed, and Upload speed.
-   - Live real-time Mbps gauge with TCP slow-start warm-up filtering and trimmed-mean calculation.
-   - Data consumption warning before launching test on mobile connections.
-   
-2. **Data Usage Monitoring | مراقبة الاستهلاك**:
-   - Live query of Android system traffic statistics.
-   - Separation of Mobile data vs. Wi-Fi traffic.
-   - Snapshot MAX persistence: device data expiration will never overwrite stored historical records.
+GitHub Actions checks branches matching verify/**, pull requests, main and version tags. Verification runs localization generation, message parity, analysis, Flutter tests and Android release unit tests. Verification branches and pull requests skip release signing. Release builds require KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS and KEY_PASSWORD.
 
-3. **Daily & Monthly Statistics | إحصائيات يومية وشهرية**:
-   - Clear views for Today, Current Billing Cycle, and Current Calendar Month.
-   - Custom 30-day interactive bar chart powered by Flutter `CustomPainter` (0 KB added library overhead).
+Before release, compare Android Settings with MEGA on API 26–28 and modern phones, including dual-SIM devices. Exercise permission revocation, screen-off resume, notification Stop, reboot, midday renewal and prolonged offline use.
 
-4. **Bundle & Cycle Tracking | متابعة الباقة ودورة الفاتورة**:
-   - Configurable bundle size (GB/MB) and renewal day (1-31).
-   - Hero dashboard showing remaining data, used percentage, and days remaining.
-   - Daily pace analysis: compares current daily average with the target daily rate needed to make your bundle last.
-
-5. **Data Alerts & Background Worker | تنبيهات الاستهلاك الذكية**:
-   - Configurable alerts (default at 50%, 80%, and 100% of bundle).
-   - Native Android `WorkManager` worker runs in the background every 15 minutes.
-   - Fires system notifications only when new thresholds are crossed, with zero battery drain (no persistent foreground services).
-
-6. **Speed Test History | سجل الاختبارات**:
-   - Chronological list of previous speed tests.
-   - Trend chart rendered with `CustomPainter`.
-
----
-
-## Tech Stack & Architecture | البنية التقنية
-
-- **UI & Framework**: Flutter 3 (Dart 3) with Material 3.
-- **Architecture**: Feature-first MVVM with `ChangeNotifier` ViewModels and `provider`.
-- **Database**: `sqflite` with hand-written SQL and automated migration versioning.
-- **Internationalization (i18n)**: Native ARB localization with Arabic (default RTL) and English.
-- **Native Android**: Kotlin plugins with `AppOpsManager`, `NetworkStatsManager`, and `WorkManager`.
-
-### Dependency License & Size Audit | تدقيق الحزم والتراخيص
-
-| Package | License | Estimated Size | Purpose |
-|---|---|---|---|
-| `provider` | MIT | ~30 KB | State management & dependency injection |
-| `sqflite` | BSD-2-Clause | ~60 KB | Local SQLite storage |
-| `path` | BSD-3-Clause | ~15 KB | Cross-platform file paths |
-| `shared_preferences` | BSD-3-Clause | ~30 KB | Persistent user settings |
-| `intl` / `flutter_localizations` | BSD-3-Clause | ~100 KB | Formatting and Arabic/English localization |
-| `androidx.work:work-runtime-ktx` | Apache-2.0 | Android Jetpack | Background alert worker |
-
-*Total added package size: ~235 KB (well within the < 10 MB APK budget).*
-
----
-
-## Build & Release | البناء والإصدار عبر GitHub Actions
-
-As per project rules, release APKs are compiled exclusively in **GitHub Actions** with ProGuard/R8 shrinking and ABI splitting enabled.
-
-### Required GitHub Repository Secrets
-To sign production APKs, add the following secrets to your GitHub repository under **Settings > Secrets and variables > Actions**:
-
-- `KEYSTORE_BASE64`: Base64-encoded string of your Android release keystore (`.jks`).
-- `KEYSTORE_PASSWORD`: Keystore password.
-- `KEY_ALIAS`: Keystore key alias.
-- `KEY_PASSWORD`: Keystore alias password.
-
-*If secrets are omitted, CI builds the APK using the default debug signature.*
-
-### GitHub Actions Workflow
-The workflow at `.github/workflows/build.yml` triggers on:
-- Every push to `main`
-- Every pull request
-- Git tags matching `v*` (automatically drafts a GitHub Release with the split APKs)
-
-Build commands executed on CI:
-```bash
-flutter build apk --release --split-per-abi --obfuscate --split-debug-info=build/symbols
-```
-
----
-
-## Local Development & Testing | التطوير المحلي والاختبارات
-
-To run static analysis and tests locally:
-
-```bash
-# Verify code quality
-flutter analyze
-
-# Run unit and integration tests
-flutter test
-```
-
-### Test Coverage
-- `test/billing_cycle_test.dart`: Cycle boundaries, February leap/non-leap years, day 31 rollover, year transition.
-- `test/alerts_test.dart`: Threshold evaluation, jump handling, duplicate notification prevention.
-- `test/speed_math_test.dart`: Pure math verification for median, jitter, bitrate, and trimmed mean.
-- `test/usage_repository_test.dart`: SQLite snapshot MAX rule, non-zero preservation, and range queries.
-
----
-
-## License | الترخيص
-
-This project is open-source software licensed under the [MIT License](LICENSE).  
-Copyright (c) 2026 Elmahdi Dev.
+[MIT License](LICENSE) · Elmahdi Dev

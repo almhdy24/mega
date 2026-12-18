@@ -9,6 +9,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.SharedPreferences
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -92,6 +93,16 @@ class LiveMonitorService : Service() {
     private var isScreenOffUpdate = false
     private var isHideOnWifi = false
 
+    private val preferenceListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key?.startsWith("flutter.bundle_") == true || key?.startsWith("flutter.live_monitor_") == true ||
+            key == "flutter.locale") {
+            handler?.post {
+                loadSettings()
+                resetSampling()
+            }
+        }
+    }
+
     private val tickRunnable = object : Runnable {
         override fun run() {
             if (!isRunning) return
@@ -117,6 +128,7 @@ class LiveMonitorService : Service() {
         handlerThread = thread
         handler = Handler(thread.looper)
 
+        Prefs.get(this).registerOnSharedPreferenceChangeListener(preferenceListener)
         registerScreenReceiver()
 
         isScreenOn = getSystemService(PowerManager::class.java)?.isInteractive == true
@@ -210,7 +222,13 @@ class LiveMonitorService : Service() {
             lastUsageQueryMs = elapsed
         }
         if (pause) lastUsageQueryMs = elapsed - 60000L
-        if (isRunning) manager.notify(NOTIFICATION_ID, buildNotification(speed))
+        if (isRunning) {
+            try {
+                manager.notify(NOTIFICATION_ID, buildNotification(speed))
+            } catch (_: SecurityException) {
+                stopSelf()
+            }
+        }
     }
 
     private fun isConnectedToWifi(): Boolean {
@@ -247,7 +265,9 @@ class LiveMonitorService : Service() {
         if (period.isExpired) return
         val used = if (period.startMs == midnight) cachedTodayMobileBytes
             else UsageQuery.mobile(this, period.startMs, now)
-        cachedBundleRemainingBytes = used?.let { (size - it).coerceAtLeast(0L) }
+        if (used != null && (period.startMs > midnight || cachedTodayMobileBytes?.let { it > used } != true)) {
+            cachedBundleRemainingBytes = (size - used).coerceAtLeast(0L)
+        }
         cachedDaysLeft = period.daysLeft(now)
     }
 
@@ -421,6 +441,7 @@ class LiveMonitorService : Service() {
     }
 
     override fun onDestroy() {
+        Prefs.get(this).unregisterOnSharedPreferenceChangeListener(preferenceListener)
         isRunning = false
         handler?.removeCallbacksAndMessages(null)
         handlerThread?.quitSafely()

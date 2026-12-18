@@ -34,6 +34,7 @@ class HomeViewModel extends ChangeNotifier {
   List<DailyUsage> _history = const [];
   List<PastBundle> pastBundles = const [];
   bool historyDelayed = false;
+  bool readingsDelayed = false;
   bool _renewing = false;
   bool get renewing => _renewing;
   BundlePeriod? period;
@@ -162,6 +163,11 @@ class HomeViewModel extends ChangeNotifier {
       _queued = true;
       return;
     }
+    final previous = checkedAt;
+    final oldUsed = period?.start == current?.start ? usedMobileBytes : null;
+    final oldToday = previous != null && DayRange.startOfDay(previous) == midnight
+        ? todayMobileBytes
+        : null;
     period = current;
     checkedAt = now;
     syncStatus = today.status == UsageResultStatus.ok
@@ -171,6 +177,25 @@ class HomeViewModel extends ChangeNotifier {
     todayMobileBytes = hasAccess ? today.totals.mobileTotal : null;
     todayWifiBytes = hasAccess ? today.totals.wifiTotal : null;
     usedMobileBytes = hasAccess ? cycle?.totals.mobileTotal : null;
+    // Android buckets can lag or regress. Do not infer a full balance from
+    // counters that contradict the same interval or a known subset of it.
+    readingsDelayed = false;
+    if (todayMobileBytes != null && oldToday != null && todayMobileBytes! < oldToday) {
+      readingsDelayed = true;
+      todayMobileBytes = null;
+    }
+    final used = usedMobileBytes;
+    if (used != null &&
+        current != null &&
+        (readingsDelayed ||
+            (oldUsed != null && used < oldUsed) ||
+            (!current.isExpired &&
+                !current.start.isAfter(midnight) &&
+                todayMobileBytes != null &&
+                used < todayMobileBytes!))) {
+      readingsDelayed = true;
+      usedMobileBytes = null;
+    }
     // Publish the current reading before backfilling the chart.
     if (!_disposed) notifyListeners();
 

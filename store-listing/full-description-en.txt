@@ -1,47 +1,20 @@
-Ever wondered why your mobile data bundle drains faster than expected?
-MEGA is your lightweight, offline-first mobile bandwidth monitor and live status bar speed meter for Android. It provides full transparency over cellular consumption, remaining bundle allowances, and daily safe consumption rates—without ads, trackers, or remote servers.
+How much mobile data can you still use today?
 
-Engineered with privacy and efficiency at its core, MEGA queries local Android system statistics directly, storing all history strictly on your device inside an isolated SQLite database.
+Set the size and duration of your prepaid bundle. MEGA estimates how much remains, shows the expiry time and suggests what you can spend for the rest of today. Set aside some MB for essential messages or other important tasks. The reserve changes your plan and does not block traffic.
 
-Key Features:
+• Enter MB or GB. Track daily, weekly, 30-day or custom periods.
+• Start a new tracking period manually or let MEGA repeat the period. MEGA does not purchase or renew carrier services.
+• See mobile and Wi-Fi readings separately over 7 or 30 days and review recent bundles.
+• Find visible apps using mobile data today and open their Android settings to review background data use.
+• Choose percentage alerts. Android schedules checks and may delay them.
+• Turn on the optional live speed notification. You can pause sampling on Wi-Fi or when the screen is off.
 
-1. Live Status Bar Speed Meter & Ongoing Notification
-- Dynamic status bar icon displaying download and upload throughput in real time.
-- Persistent notification showing today's mobile and Wi-Fi usage, remaining bundle data, and days left.
-- Battery-aware architecture: speed polling pauses automatically when your screen turns off to prevent idle battery drain.
+MEGA works offline in English and Arabic, with no ads, accounts or tracking servers.
 
-2. Comprehensive Bundle Management
-- Flexible validity cycles: Daily, Weekly (7 days), Monthly (30 days), or custom day intervals.
-- Accurate remaining allowance tracking in megabytes and gigabytes.
-- Automatic cycle rollover and safe bundle archiving when a period concludes.
+Usage Access lets MEGA read Android network statistics. Mobile history needs Android 9 or later. Readings may lag or be incomplete and include all SIMs. Some apps cannot be identified. Your operator may count traffic differently. Check your carrier balance before spending the last of your bundle.
 
-3. Safe Daily Allowance & Over-Pace Warnings
-- Dynamic calculation of recommended daily bandwidth based on remaining days.
-- Over-pace warning indicators alert you when today's consumption rate threatens to exhaust your bundle prematurely.
+Notifications are optional for alerts and the live speed meter. The meter uses an ongoing foreground service and can be stopped at any time.
 
-4. Clear Separation Between Cellular & Wi-Fi
-- Cellular data is tracked independently so your mobile carrier allowance is never skewed by home or office Wi-Fi networks.
-- Optional filter to monitor cellular throughput only in the live status bar meter.
-
-5. Visual Usage Analytics (7 & 30 Days)
-- Responsive stacked bar charts visualizing daily mobile and Wi-Fi data across 7-day or 30-day windows.
-- Fast, low-overhead rendering optimized for all screen sizes and orientations.
-
-6. Threshold Alerts
-- Timely notifications at 50%, 80%, and 100% of your configured bundle limit to help prevent unexpected out-of-bundle carrier charges.
-
-7. 100% Privacy & Offline-First Design
-- Zero Advertisements: Clean, distraction-free interface.
-- Zero Accounts: No login, registration, phone number, or email required.
-- Zero Remote Telemetry: No background server uploads, analytics SDKs, or third-party trackers.
-- Open Source: Fully transparent codebase released under the MIT License, lightweight package (~8.4 MB).
-
-Required Permissions & Transparency:
-- Usage Access (PACKAGE_USAGE_STATS): Required by Android to read local device network byte counters without sniffing packet traffic.
-- Notifications (POST_NOTIFICATIONS): Required to display the real-time status bar speed icon and deliver bundle threshold alerts.
-- Foreground Service (FOREGROUND_SERVICE): Keeps the live status bar monitor running smoothly without being killed by background memory managers.
-
-Take control of your mobile plan with MEGA.
-Developed by: Elmahdi Abdalla (Elmahdi Dev)
-Official Website: https://almhdy24.com/products/mega
-Support: support@almhdy24.com
+Elmahdi Dev · Sudan
+https://almhdy24.com/products/mega
+support@almhdy24.com

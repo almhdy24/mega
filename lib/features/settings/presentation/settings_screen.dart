@@ -277,7 +277,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 try {
                   await homeVm.openSettings();
                 } catch (_) {
-                  if (mounted) {
+                  if (context.mounted) {
                     ScaffoldMessenger.of(context)
                         .showSnackBar(SnackBar(content: Text(l10n.settingsError)));
                   }
