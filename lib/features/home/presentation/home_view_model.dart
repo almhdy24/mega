@@ -1,5 +1,7 @@
 import 'dart:math';
+
 import 'package:flutter/material.dart';
+
 import '../../../core/platform/live_monitor_channel.dart';
 import '../../../core/platform/usage_channel.dart';
 import '../../../core/prefs/settings_store.dart';
@@ -12,235 +14,254 @@ import '../../usage/domain/past_bundle.dart';
 class HomeViewModel extends ChangeNotifier {
   final UsageRepository usageRepository;
   final SettingsStore settings;
-  final UsageSource? usageSource;
+  UsageSource get source => usageRepository.usageSource;
 
-  HomeViewModel({
-    required this.usageRepository,
-    required this.settings,
-    this.usageSource,
-  });
+  HomeViewModel({required this.usageRepository, required this.settings});
 
-  bool _isLoading = false;
-  bool get isLoading => _isLoading;
-
-  Future<void>? _activeRefreshFuture;
-  bool _hasQueuedRefresh = false;
-
-  bool _hasAccess = true;
-  bool get hasAccess => _hasAccess;
-
-  bool _hasNotificationAccess = true;
-  bool get hasNotificationAccess => _hasNotificationAccess;
-
-  UsageResultStatus _syncStatus = UsageResultStatus.ok;
-  UsageResultStatus get syncStatus => _syncStatus;
-
-  int _usedMobileBytes = 0;
-  int get usedMobileBytes => _usedMobileBytes;
-
-  int _usedWifiBytes = 0;
-  int get usedWifiBytes => _usedWifiBytes;
-
-  int _todayMobileBytes = 0;
-  int get todayMobileBytes => _todayMobileBytes;
-
-  int _todayWifiBytes = 0;
-  int get todayWifiBytes => _todayWifiBytes;
-
-  int _historyDays = 7;
-  int get historyDays => _historyDays;
-
-  List<DailyUsage> _historyData = const [];
-  List<DailyUsage> get historyData => _historyData;
-
-  int get historyMobileTotal => _historyData.fold(0, (sum, d) => sum + d.mobileTotal);
-  int get historyWifiTotal => _historyData.fold(0, (sum, d) => sum + d.wifiTotal);
-
-  BundlePeriod _period = BundlePeriod(
-    start: DateTime.now(),
-    end: DateTime.now().add(const Duration(days: 30)),
-    isExpired: false,
-  );
-  BundlePeriod get period => _period;
-
+  Future<void>? _activeRefresh;
+  bool _queued = false;
+  bool _disposed = false;
+  bool isLoading = false;
+  bool hasAccess = false;
+  bool hasNotificationAccess = false;
+  bool monitoringError = false;
+  UsageResultStatus? syncStatus;
+  DateTime? checkedAt;
+  int? usedMobileBytes;
+  int? todayMobileBytes;
+  int? todayWifiBytes;
+  int historyDays = 7;
+  List<DailyUsage> _history = const [];
+  List<PastBundle> pastBundles = const [];
+  bool historyDelayed = false;
+  bool _renewing = false;
+  bool get renewing => _renewing;
+  BundlePeriod? period;
   int get totalBundleBytes => settings.bundleBytes;
   bool get hasBundle => totalBundleBytes > 0;
-  bool get isBundleExpired => _period.isExpired;
+  int? get remainingBytes => usedMobileBytes == null || period?.isExpired != false
+      ? null
+      : max(0, totalBundleBytes - usedMobileBytes!);
+  DailyBudget? get budget => usedMobileBytes == null || checkedAt == null
+      ? null
+      : period?.budget(
+          total: totalBundleBytes,
+          reserve: settings.reserveBytes,
+          used: usedMobileBytes!,
+          today: todayMobileBytes,
+          now: checkedAt!,
+        );
 
-  int get remainingBytes => isBundleExpired ? 0 : max(0, totalBundleBytes - _usedMobileBytes);
-
-  double get usedPercentage {
-    if (totalBundleBytes <= 0) return 0.0;
-    if (isBundleExpired) return 1.0;
-    return (_usedMobileBytes / totalBundleBytes).clamp(0.0, 1.0);
+  List<DailyUsage> get historyData {
+    final now = checkedAt ?? DateTime.now();
+    final first = DayRange.formatDay(DateTime(now.year, now.month, now.day - historyDays + 1));
+    return _history.where((row) => row.day.compareTo(first) >= 0).toList();
   }
 
-  int get daysLeft => _period.daysLeft(DateTime.now());
-  int get daysElapsed => _period.daysElapsed(DateTime.now());
-
-  int get safeDailyAllowance => _period.safeDailyAllowance(remainingBytes, DateTime.now());
-
-  PaceStatus get paceStatus => _period.calculatePace(
-        usedBytes: _usedMobileBytes,
-        totalBytes: totalBundleBytes,
-        now: DateTime.now(),
-      );
-
-  DateTime? get lastSyncDateTime {
-    if (settings.lastFullSyncMs <= 0) return null;
-    return DateTime.fromMillisecondsSinceEpoch(settings.lastFullSyncMs);
-  }
-
-  bool get isDataOutdated {
-    if (settings.lastFullSyncMs <= 0) return true;
-    final diff = DateTime.now().millisecondsSinceEpoch - settings.lastFullSyncMs;
-    return diff > (24 * 60 * 60 * 1000);
-  }
-
-  Future<void> setHistoryDays(int days) async {
-    if (_historyDays == days && _historyData.isNotEmpty) return;
-    _historyDays = days;
-    _historyData = await usageRepository.getDailyHistory(days: days, referenceNow: DateTime.now());
+  void setHistoryDays(int days) {
+    historyDays = days;
     notifyListeners();
   }
 
-  Future<void> openSettings() async {
-    await usageRepository.usageSource.openAccessSettings();
+  Future<void> openSettings() => source.openAccessSettings();
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
   }
 
   Future<void> refresh() async {
-    if (_activeRefreshFuture != null) {
-      _hasQueuedRefresh = true;
-      await _activeRefreshFuture;
-      return;
+    if (_activeRefresh != null) {
+      _queued = true;
+      return _activeRefresh!;
     }
-
-    _isLoading = true;
+    isLoading = true;
     notifyListeners();
-
-    _activeRefreshFuture = _executeRefreshLoop();
     try {
-      await _activeRefreshFuture;
+      await (_activeRefresh = _refreshLoop());
     } finally {
-      _activeRefreshFuture = null;
-      _isLoading = false;
-      notifyListeners();
+      _activeRefresh = null;
+      isLoading = false;
+      if (!_disposed) notifyListeners();
     }
   }
 
-  Future<void> _executeRefreshLoop() async {
+  Future<void> _refreshLoop() async {
     do {
-      _hasQueuedRefresh = false;
-      await _performRefresh();
-    } while (_hasQueuedRefresh);
+      _queued = false;
+      try {
+        await _performRefresh();
+      } catch (_) {
+        syncStatus = UsageResultStatus.error;
+        usedMobileBytes = todayMobileBytes = todayWifiBytes = null;
+        checkedAt = null;
+        historyDelayed = true;
+      }
+    } while (_queued && !_disposed);
+  }
+
+  (bool, int)? _scheduled;
+  Future<void> updateMonitoring() async {
+    hasNotificationAccess = await LiveMonitorChannel.hasNotificationPermission();
+    monitoringError = false;
+    final schedule = (
+      settings.alertsEnabled && hasBundle && hasNotificationAccess && hasAccess,
+      settings.bundleBytes,
+    );
+    if (_scheduled != schedule) {
+      try {
+        if (schedule.$1) {
+          await source.scheduleAlertWorker();
+        } else {
+          await source.cancelAlertWorker();
+        }
+        _scheduled = schedule;
+      } catch (_) {
+        monitoringError = true;
+      }
+    }
+    if (settings.liveMonitorEnabled &&
+        hasNotificationAccess &&
+        !await LiveMonitorChannel.isRunning()) {
+      if (!await LiveMonitorChannel.start()) monitoringError = true;
+    }
   }
 
   Future<void> _performRefresh() async {
-    try {
-      _hasAccess = await usageRepository.usageSource.hasAccess();
-      _hasNotificationAccess = await LiveMonitorChannel.hasNotificationPermission();
-
-      // Auto enable live notification in status bar by default if permissions are available
-      if (settings.liveMonitorEnabled && _hasNotificationAccess) {
-        final isRunning = await LiveMonitorChannel.isRunning();
-        if (!isRunning) {
-          await LiveMonitorChannel.start();
-        }
-      }
-
-      final now = DateTime.now();
-
-      // Ensure bundleStartMs is initialized if user has a bundle configured
-      if (settings.bundleBytes > 0 && settings.bundleStartMs <= 0) {
-        settings.bundleStartMs = now.millisecondsSinceEpoch;
-      }
-
-      // Synchronize usage from Android system first if access is granted
-      if (_hasAccess) {
-        _syncStatus = await usageRepository.syncAdaptive(
-          lastFullSyncMs: settings.lastFullSyncMs,
-          onFullSyncSuccess: (ms) => settings.lastFullSyncMs = ms,
-          referenceNow: now,
-        );
-      } else {
-        _syncStatus = UsageResultStatus.denied;
-      }
-
-      // Handle bundle auto-renew rollover across all completed periods
-      if (settings.bundleAutoRenew &&
-          settings.bundleBytes > 0 &&
-          settings.bundleStartMs > 0) {
-        final validityDays = max(1, settings.bundleValidityDays);
-        final validityDuration = Duration(days: validityDays);
-        var curStart = DateTime.fromMillisecondsSinceEpoch(settings.bundleStartMs);
-        var curEnd = curStart.add(validityDuration);
-        var curId = settings.bundleId;
-
-        while (now.isAfter(curEnd) || now.isAtSameMomentAs(curEnd)) {
-          // Query usage for the completed period (mobile only, wifi excluded)
-          final totals = await usageRepository.getTotalsForRange(curStart, curEnd);
-
-          await usageRepository.savePastBundle(PastBundle(
-            id: curId,
-            startMs: curStart.millisecondsSinceEpoch,
-            endMs: curEnd.millisecondsSinceEpoch,
-            sizeBytes: totalBundleBytes,
-            usedBytes: totals.mobileTotal,
-          ));
-
-          curStart = curEnd;
-          curEnd = curStart.add(validityDuration);
-          curId++;
-
-          // Update settings after successful archival of this period
-          settings.bundleStartMs = curStart.millisecondsSinceEpoch;
-          settings.bundleId = curId;
-        }
-      }
-
-      // Compute current active period
-      _period = BundlePeriod.compute(
-        startMs: settings.bundleStartMs,
-        validityDays: settings.bundleValidityDays,
-        autoRenew: settings.bundleAutoRenew,
-        now: now,
-      );
-
-      // Query usage in current bundle period
-      final totals = await usageRepository.getTotalsForRange(_period.start, _period.end);
-      _usedMobileBytes = totals.mobileTotal;
-      _usedWifiBytes = totals.wifiTotal;
-
-      // Query today's usage (midnight to now)
-      final todayStart = DayRange.startOfDay(now);
-      final todayEnd = DayRange.endOfDay(now);
-      final todayTotals = await usageRepository.getTotalsForRange(todayStart, todayEnd);
-      _todayMobileBytes = todayTotals.mobileTotal;
-      _todayWifiBytes = todayTotals.wifiTotal;
-
-      // Query history for selected period (7 or 30 days)
-      _historyData = await usageRepository.getDailyHistory(days: _historyDays, referenceNow: now);
-    } catch (_) {
-      _syncStatus = UsageResultStatus.error;
+    hasAccess = await source.hasAccess();
+    await updateMonitoring();
+    final now = DateTime.now();
+    if (hasBundle && settings.bundleStartMs <= 0) {
+      settings.bundleStartMs = now.millisecondsSinceEpoch;
     }
+    final startMs = settings.bundleStartMs;
+    final days = settings.bundleValidityDays;
+    final renew = settings.bundleAutoRenew;
+    final size = totalBundleBytes;
+    bool changed() =>
+        settings.bundleStartMs != startMs ||
+        settings.bundleValidityDays != days ||
+        settings.bundleAutoRenew != renew ||
+        totalBundleBytes != size;
+    final current = hasBundle
+        ? BundlePeriod.compute(startMs: startMs, validityDays: days, autoRenew: renew, now: now)
+        : null;
+    final midnight = DayRange.startOfDay(now);
+    final today = hasAccess ? await source.queryRange(midnight, now) : const UsageResult.denied();
+    UsageResult? cycle;
+    if (current != null &&
+        current.start.isBefore(now) &&
+        today.status != UsageResultStatus.denied &&
+        today.status != UsageResultStatus.unsupported) {
+      cycle = current.start == midnight && !current.isExpired
+          ? today
+          : await source.queryRange(current.start, current.isExpired ? current.end : now);
+    }
+    if (changed()) {
+      _queued = true;
+      return;
+    }
+    period = current;
+    checkedAt = now;
+    syncStatus = today.status == UsageResultStatus.ok
+        ? cycle?.status ?? today.status
+        : today.status;
+    hasAccess = syncStatus != UsageResultStatus.denied;
+    todayMobileBytes = hasAccess ? today.totals.mobileTotal : null;
+    todayWifiBytes = hasAccess ? today.totals.wifiTotal : null;
+    usedMobileBytes = hasAccess ? cycle?.totals.mobileTotal : null;
+    // Publish the current reading before backfilling the chart.
+    if (!_disposed) notifyListeners();
+
+    if (renew && current != null) {
+      var start = DateTime.fromMillisecondsSinceEpoch(startMs);
+      var id = settings.bundleId;
+      while (start.isBefore(current.start)) {
+        final end = start.add(Duration(days: days));
+        await _archive(id++, start, end, size, now);
+        if (changed()) {
+          _queued = true;
+          return;
+        }
+        start = end;
+      }
+      if (id != settings.bundleId) {
+        settings.bundleStartMs = start.millisecondsSinceEpoch;
+        settings.bundleId = id;
+      }
+    }
+    pastBundles = await usageRepository.getPastBundles();
+    historyDelayed = !hasAccess;
+    if (hasAccess) {
+      final status = await usageRepository.syncAdaptive(
+        lastFullSyncMs: settings.lastFullSyncMs,
+        onFullSyncSuccess: (ms) => settings.lastFullSyncMs = ms,
+        referenceNow: now,
+      );
+      historyDelayed = status == UsageResultStatus.error || status == UsageResultStatus.denied;
+      if (status == UsageResultStatus.denied) {
+        syncStatus = status;
+        hasAccess = false;
+        usedMobileBytes = todayMobileBytes = todayWifiBytes = null;
+      }
+    }
+    _history = await usageRepository.getDailyHistory(referenceNow: now);
+  }
+
+  Future<void> _archive(int id, DateTime start, DateTime end, int size, DateTime now) async {
+    // A long offline gap can span hundreds of cycles. Do not ask Android
+    // for ancient ranges where expired history may look like zero usage.
+    final recent = now.difference(end).inDays < 35;
+    final reading = hasAccess && recent
+        ? (await source.queryRange(start, end)).totals.mobileTotal
+        : null;
+    final recorded = await usageRepository.recordedMobile(start, end);
+    final partial =
+        reading == null ||
+        (recorded != null && recorded > reading) ||
+        now.difference(start).inDays > 35;
+    await usageRepository.savePastBundle(
+      PastBundle(
+        id: id,
+        startMs: start.millisecondsSinceEpoch,
+        endMs: end.millisecondsSinceEpoch,
+        sizeBytes: size,
+        usedBytes: recorded != null && (reading == null || recorded > reading) ? recorded : reading,
+        partial: partial,
+      ),
+    );
   }
 
   Future<void> renewBundleNow({int? newBytes, int? newValidityDays}) async {
-    final now = DateTime.now();
-    // Archive current period with actual mobile usage
-    if (settings.bundleBytes > 0 && settings.bundleStartMs > 0) {
-      final start = DateTime.fromMillisecondsSinceEpoch(settings.bundleStartMs);
-      final totals = await usageRepository.getTotalsForRange(start, now);
-      await usageRepository.savePastBundle(PastBundle(
-        id: settings.bundleId,
-        startMs: settings.bundleStartMs,
-        endMs: now.millisecondsSinceEpoch,
-        sizeBytes: totalBundleBytes,
-        usedBytes: totals.mobileTotal,
-      ));
+    if (_renewing) return;
+    _renewing = true;
+    try {
+      await _activeRefresh;
+      final now = DateTime.now();
+      if (hasBundle && settings.bundleStartMs > 0) {
+        final start = DateTime.fromMillisecondsSinceEpoch(settings.bundleStartMs);
+        final end = start.add(Duration(days: settings.bundleValidityDays));
+        if (now.isAfter(start)) {
+          await _archive(
+            settings.bundleId,
+            start,
+            now.isBefore(end) ? now : end,
+            totalBundleBytes,
+            now,
+          );
+        }
+      }
+      settings.renewBundleNow(
+        startMs: now.millisecondsSinceEpoch,
+        newBytes: newBytes,
+        newValidityDays: newValidityDays,
+      );
+      usedMobileBytes = null;
+      await refresh();
+    } finally {
+      _renewing = false;
+      if (!_disposed) notifyListeners();
     }
-
-    settings.renewBundleNow(newBytes: newBytes, newValidityDays: newValidityDays);
-    await refresh();
   }
 }

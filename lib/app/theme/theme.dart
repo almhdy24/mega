@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+
 import 'colors.dart';
 
 class MegaTheme {
@@ -74,13 +75,13 @@ class MegaTheme {
   static ThemeData darkTheme() {
     final colorScheme = ColorScheme(
       brightness: Brightness.dark,
-      primary: MegaColors.primaryLight,
+      primary: const Color(0xFF54D6A0),
       onPrimary: Colors.black,
       primaryContainer: MegaColors.surfaceDarkElevated,
       onPrimaryContainer: MegaColors.textDark,
       secondary: MegaColors.accent,
       onSecondary: Colors.black,
-      error: MegaColors.danger,
+      error: const Color(0xFFFFB4AB),
       onError: Colors.white,
       surface: MegaColors.surfaceDark,
       onSurface: MegaColors.textDark,

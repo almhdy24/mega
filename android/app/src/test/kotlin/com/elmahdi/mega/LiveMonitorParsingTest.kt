@@ -70,4 +70,21 @@ class LiveMonitorParsingTest {
         // Wi-Fi 10 GB should NOT affect the 10 GB mobile bundle
         assertEquals(8L * 1024L * 1024L * 1024L, remaining)
     }
+
+    @Test
+    fun missingOrNegativeCountersAreUnavailable() {
+        assertNull(UsageQuery.parseMobileBytes(mapOf("mobileSupported" to true, "mobileRx" to 0L)))
+        assertNull(UsageQuery.parseWifiBytes(mapOf("wifiRx" to -1L, "wifiTx" to 0L)))
+        assertNull(UsageQuery.parseWifiBytes(emptyMap()))
+    }
+
+    @Test
+    fun speedRequiresTwoValidMonotonicSamples() {
+        val initial = SpeedSample(0L, 0L, 1000L)
+        assertNull(initial.rateSince(null))
+        assertEquals(Pair(0L, 15L), SpeedSample(0, 30, 3000).rateSince(initial))
+        assertEquals(Pair(0L, 0L), SpeedSample(0, 0, 3000).rateSince(initial))
+        assertNull(SpeedSample(100, 20, 4000).rateSince(SpeedSample(80, 30, 3000)))
+        assertNull(SpeedSample(-1, 20, 4000).rateSince(initial))
+    }
 }

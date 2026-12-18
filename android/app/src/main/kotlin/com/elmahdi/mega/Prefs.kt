@@ -21,7 +21,7 @@ object Prefs {
 
     // Alerts & sync
     const val KEY_ALERTS_ENABLED = "flutter.alerts_enabled"
-    const val KEY_ALERT_RULES = "flutter.alert_rules"
+    const val KEY_ALERT_THRESHOLDS = "flutter.alert_thresholds"
     const val KEY_SKIP_MOBILE_WARNING = "flutter.skip_mobile_warning"
     const val KEY_LAST_FULL_SYNC_MS = "flutter.last_full_sync_ms"
 

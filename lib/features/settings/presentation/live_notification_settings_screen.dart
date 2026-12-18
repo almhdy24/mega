@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+
 import '../../../app/theme/colors.dart';
 import '../../../core/platform/live_monitor_channel.dart';
 import '../../../core/prefs/settings_store.dart';
@@ -15,9 +16,7 @@ class LiveNotificationSettingsScreen extends StatelessWidget {
     final settings = context.watch<SettingsStore>();
 
     return Scaffold(
-      appBar: AppBar(
-        title: Text(l10n.liveNotificationTitle),
-      ),
+      appBar: AppBar(title: Text(l10n.liveNotificationTitle)),
       body: ListView(
         padding: const EdgeInsetsDirectional.all(16),
         children: [
@@ -65,7 +64,11 @@ class LiveNotificationSettingsScreen extends StatelessWidget {
               onChanged: (val) async {
                 settings.liveMonitorEnabled = val;
                 if (val) {
-                  await LiveMonitorChannel.start();
+                  if (await LiveMonitorChannel.hasNotificationPermission()) {
+                    await LiveMonitorChannel.start();
+                  } else {
+                    await LiveMonitorChannel.openNotificationSettings();
+                  }
                 } else {
                   await LiveMonitorChannel.stop();
                 }
@@ -95,23 +98,23 @@ class LiveNotificationSettingsScreen extends StatelessWidget {
                           : '${settings.liveMonitorIntervalSec}s',
                       style: const TextStyle(fontSize: 12),
                     ),
-                    trailing: SegmentedButton<int>(
-                      segments: const [
-                        ButtonSegment(value: 1, label: Text('1s', style: TextStyle(fontSize: 11))),
-                        ButtonSegment(value: 2, label: Text('2s', style: TextStyle(fontSize: 11))),
-                        ButtonSegment(value: 5, label: Text('5s', style: TextStyle(fontSize: 11))),
-                      ],
-                      selected: {settings.liveMonitorIntervalSec},
-                      onSelectionChanged: (set) {
-                        if (set.isNotEmpty) {
-                          settings.liveMonitorIntervalSec = set.first;
-                          LiveMonitorChannel.apply();
-                        }
-                      },
-                      style: ButtonStyle(
-                        visualDensity: VisualDensity.compact,
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      ),
+                  ),
+                  SegmentedButton<int>(
+                    segments: const [
+                      ButtonSegment(value: 1, label: Text('1s', style: TextStyle(fontSize: 11))),
+                      ButtonSegment(value: 2, label: Text('2s', style: TextStyle(fontSize: 11))),
+                      ButtonSegment(value: 5, label: Text('5s', style: TextStyle(fontSize: 11))),
+                    ],
+                    selected: {settings.liveMonitorIntervalSec},
+                    onSelectionChanged: (set) {
+                      if (set.isNotEmpty) {
+                        settings.liveMonitorIntervalSec = set.first;
+                        LiveMonitorChannel.apply();
+                      }
+                    },
+                    style: ButtonStyle(
+                      visualDensity: VisualDensity.compact,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     ),
                   ),
                   const Divider(height: 1),
@@ -126,28 +129,31 @@ class LiveNotificationSettingsScreen extends StatelessWidget {
                           : (isArabic ? 'بايت (KB/s / MB/s)' : 'Bytes (KB/s / MB/s)'),
                       style: const TextStyle(fontSize: 12),
                     ),
-                    trailing: SegmentedButton<String>(
-                      segments: [
-                        ButtonSegment(
-                          value: 'bytes',
-                          label: Text(isArabic ? 'بايت' : 'Bytes', style: const TextStyle(fontSize: 11)),
+                  ),
+                  SegmentedButton<String>(
+                    segments: [
+                      ButtonSegment(
+                        value: 'bytes',
+                        label: Text(
+                          isArabic ? 'بايت' : 'Bytes',
+                          style: const TextStyle(fontSize: 11),
                         ),
-                        ButtonSegment(
-                          value: 'bits',
-                          label: Text(isArabic ? 'بت' : 'Bits', style: const TextStyle(fontSize: 11)),
-                        ),
-                      ],
-                      selected: {settings.liveMonitorUnit},
-                      onSelectionChanged: (set) {
-                        if (set.isNotEmpty) {
-                          settings.liveMonitorUnit = set.first;
-                          LiveMonitorChannel.apply();
-                        }
-                      },
-                      style: ButtonStyle(
-                        visualDensity: VisualDensity.compact,
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       ),
+                      ButtonSegment(
+                        value: 'bits',
+                        label: Text(isArabic ? 'بت' : 'Bits', style: const TextStyle(fontSize: 11)),
+                      ),
+                    ],
+                    selected: {settings.liveMonitorUnit},
+                    onSelectionChanged: (set) {
+                      if (set.isNotEmpty) {
+                        settings.liveMonitorUnit = set.first;
+                        LiveMonitorChannel.apply();
+                      }
+                    },
+                    style: ButtonStyle(
+                      visualDensity: VisualDensity.compact,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     ),
                   ),
                   const Divider(height: 1),
@@ -195,11 +201,11 @@ class LiveNotificationSettingsScreen extends StatelessWidget {
                   // Hide on Wi-Fi
                   SwitchListTile(
                     secondary: const Icon(Icons.wifi_off, color: MegaColors.primary),
-                    title: Text(isArabic ? 'إخفاء الإشعار عند اتصال الواي فاي' : 'Hide When On Wi-Fi'),
+                    title: Text(isArabic ? 'إيقاف العداد مؤقتاً على الواي فاي' : 'Pause on Wi-Fi'),
                     subtitle: Text(
                       isArabic
-                          ? 'يختفي الإشعار تلقائياً عند الاتصال بشبكة واي فاي'
-                          : 'Notification hides automatically on Wi-Fi',
+                          ? 'يبقى الإشعار ظاهراً دون قياس السرعة'
+                          : 'The notification stays visible without sampling speed',
                       style: const TextStyle(fontSize: 11),
                     ),
                     value: settings.liveMonitorHideOnWifi,
@@ -215,7 +221,11 @@ class LiveNotificationSettingsScreen extends StatelessWidget {
                   // Screen Off Update
                   SwitchListTile(
                     secondary: const Icon(Icons.battery_saver, color: MegaColors.primary),
-                    title: Text(isArabic ? 'الاستمرار في التحديث مع إطفاء الشاشة' : 'Keep Updating With Screen Off'),
+                    title: Text(
+                      isArabic
+                          ? 'الاستمرار في التحديث مع إطفاء الشاشة'
+                          : 'Keep Updating With Screen Off',
+                    ),
                     subtitle: Text(
                       isArabic
                           ? 'إيقافه يوفر طاقة البطارية ويستأنف فور تشغيل الشاشة'
@@ -235,7 +245,9 @@ class LiveNotificationSettingsScreen extends StatelessWidget {
                   // Start on Boot
                   SwitchListTile(
                     secondary: const Icon(Icons.restart_alt, color: MegaColors.primary),
-                    title: Text(isArabic ? 'البدء تلقائياً بعد إعادة التشغيل' : 'Start After Device Reboot'),
+                    title: Text(
+                      isArabic ? 'البدء تلقائياً بعد إعادة التشغيل' : 'Start After Device Reboot',
+                    ),
                     value: settings.liveMonitorStartBoot,
                     activeThumbColor: MegaColors.primary,
                     activeTrackColor: MegaColors.primaryContainerLight,

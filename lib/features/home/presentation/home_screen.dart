@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
-import '../../../app/theme/colors.dart';
+
 import '../../../core/format/bytes.dart';
 import '../../../core/platform/usage_channel.dart';
+import '../../../core/time/day_range.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../onboarding/presentation/onboarding_sheet.dart';
 import '../../usage/presentation/usage_chart.dart';
@@ -17,659 +20,361 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
+  Timer? _timer;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      context.read<HomeViewModel>().refresh();
+      if (mounted) _resume();
     });
+  }
+
+  Future<void> _resume() async {
+    final vm = context.read<HomeViewModel>();
+    _timer?.cancel();
+    _timer = Timer.periodic(const Duration(minutes: 1), (_) {
+      if (!vm.isLoading &&
+          !vm.renewing &&
+          TickerMode.of(context) &&
+          ModalRoute.of(context)?.isCurrent == true) {
+        vm.refresh();
+      }
+    });
+    await vm.settings.reloadNativeSettings();
+    if (mounted) await vm.refresh();
   }
 
   @override
   void dispose() {
+    _timer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
-      context.read<HomeViewModel>().refresh();
+    _timer?.cancel();
+    if (state == AppLifecycleState.resumed) _resume();
+  }
+
+  Future<void> _renew(HomeViewModel vm, AppLocalizations l) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(l.homeRenewBundleNow),
+        content: Text(l.renewConfirm),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(l.commonCancel)),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(l.homeRenewBundle)),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await vm.renewBundleNow();
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(l.readError)));
     }
   }
 
-  void _showRenewDialog(BuildContext context, HomeViewModel vm, AppLocalizations l10n) {
-    final isArabic = Localizations.localeOf(context).languageCode == 'ar';
-    showDialog<bool>(
+  void _apps(HomeViewModel vm, AppLocalizations l) {
+    final now = DateTime.now();
+    final result = vm.source.queryTopApps(startLocal: DayRange.startOfDay(now), endLocal: now);
+    showModalBottomSheet<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Row(
-          children: [
-            const Icon(Icons.autorenew, color: MegaColors.primary),
-            const SizedBox(width: 8),
-            Text(l10n.homeRenewBundleNow, style: const TextStyle(fontSize: 16)),
-          ],
-        ),
-        content: Text(
-          isArabic
-              ? 'سيتم بدء دورة جديدة للباقة من الآن وحفظ استهلاك الدورة السابقة في السجل.'
-              : 'A new bundle cycle will start now, and previous usage will be archived.',
-          style: const TextStyle(fontSize: 14, height: 1.4),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text(l10n.commonCancel),
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (ctx) => FractionallySizedBox(
+        heightFactor: .78,
+        child: FutureBuilder<List<AppUsageItem>>(
+          future: result,
+          builder: (ctx, snapshot) => ListView(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+            children: [
+              Text(l.apps, style: Theme.of(ctx).textTheme.titleLarge),
+              const SizedBox(height: 8),
+              Text(l.appsHint),
+              const SizedBox(height: 16),
+              if (snapshot.connectionState != ConnectionState.done)
+                const LinearProgressIndicator()
+              else if (snapshot.hasError)
+                Text(l.readError)
+              else if (snapshot.data!.isEmpty)
+                Text(l.appsEmpty)
+              else
+                for (final item in snapshot.data!)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(item.appName),
+                    subtitle: Text(
+                      ByteFormatter.format(item.mobileBytes, isArabic: l.localeName == 'ar'),
+                    ),
+                    trailing: const Icon(Icons.open_in_new),
+                    onTap: () async {
+                      final opened = await PlatformUsageSource.openAppSettings(item.packageName);
+                      if (!opened && ctx.mounted) {
+                        Navigator.pop(ctx);
+                        if (mounted) {
+                          ScaffoldMessenger.of(context)
+                              .showSnackBar(SnackBar(content: Text(l.settingsError)));
+                        }
+                      }
+                    },
+                  ),
+            ],
           ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            style: FilledButton.styleFrom(backgroundColor: MegaColors.primary),
-            child: Text(l10n.homeRenewBundle),
-          ),
-        ],
+        ),
       ),
-    ).then((confirmed) {
-      if (confirmed == true) {
-        vm.renewBundleNow();
-      }
-    });
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
-    final isArabic = Localizations.localeOf(context).languageCode == 'ar';
+    final l = AppLocalizations.of(context)!;
     final vm = context.watch<HomeViewModel>();
-
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final text = theme.textTheme;
+    final ar = l.localeName == 'ar';
+    String bytes(int? value) =>
+        value == null ? l.unavailable : ByteFormatter.format(value, isArabic: ar);
+    final period = vm.period;
+    final checked = vm.checkedAt;
+    final budget = vm.budget;
+    final remaining = vm.remainingBytes;
+    final expired = period?.isExpired == true;
+    final history = vm.historyData;
+    final dates = DateFormat.MMMd(l.localeName);
+    final times = DateFormat.Hm(l.localeName);
+    final used = vm.usedMobileBytes;
+    final alert = budget?.aheadOfPace == true || budget?.reserveReached == true;
+    final status = vm.syncStatus;
     return Scaffold(
       appBar: AppBar(
-        title: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 8,
-              height: 8,
-              decoration: const BoxDecoration(
-                color: MegaColors.primary,
-                shape: BoxShape.circle,
-              ),
-            ),
-            const SizedBox(width: 8),
-            Text(
-              l10n.appName,
-              style: const TextStyle(fontWeight: FontWeight.bold, letterSpacing: 0.5),
-            ),
-          ],
-        ),
+        title: Text(l.appName, style: const TextStyle(fontWeight: FontWeight.w700)),
         actions: [
+          if (checked != null) Text('${l.checked} ${times.format(checked)}', style: text.bodySmall),
           IconButton(
-            tooltip: isArabic ? 'تحديث' : 'Refresh',
+            tooltip: l.refresh,
+            onPressed: vm.isLoading ? null : vm.refresh,
             icon: vm.isLoading
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
+                ? const SizedBox.square(
+                    dimension: 18,
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
                 : const Icon(Icons.refresh),
-            onPressed: vm.isLoading ? null : () => vm.refresh(),
           ),
         ],
       ),
       body: RefreshIndicator(
         onRefresh: vm.refresh,
         child: ListView(
-          padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 16, 24),
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
           children: [
-            // Error / System Status Banners
-            if (!vm.hasAccess) ...[
-              _buildPermissionBanner(context, l10n, vm),
+            if (status == null)
+              Text(l.noReading)
+            else if (status == UsageResultStatus.denied) ...[
+              Text(l.usageAccessRequired, style: text.titleLarge),
+              const SizedBox(height: 8),
+              Text(l.usagePermissionRationale),
               const SizedBox(height: 12),
-            ] else if (vm.syncStatus == UsageResultStatus.error) ...[
-              _buildSyncErrorBanner(context, isArabic),
+              FilledButton(
+                onPressed: () async {
+                  try {
+                    await vm.openSettings();
+                  } catch (_) {
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context)
+                          .showSnackBar(SnackBar(content: Text(l.settingsError)));
+                    }
+                  }
+                },
+                child: Text(l.usageOpenSettings),
+              ),
+            ] else if (status == UsageResultStatus.unsupported)
+              Text(l.usageMobileUnsupported)
+            else if (status == UsageResultStatus.error)
+              Text(l.readError, style: TextStyle(color: colors.error)),
+
+            if (!vm.hasBundle) ...[
+              const SizedBox(height: 16),
+              Text(l.homeNoBundle, style: text.headlineSmall),
+              const SizedBox(height: 6),
+              Text(l.homeSetBundle),
               const SizedBox(height: 12),
-            ] else if (vm.isDataOutdated) ...[
-              _buildOutdatedDataBanner(context, isArabic),
-              const SizedBox(height: 12),
-            ],
-
-            // A. Today's Usage (Primary)
-            _buildTodaySection(context, isArabic, vm),
-            const SizedBox(height: 12),
-
-            // B. Bundle Status
-            if (vm.hasBundle)
-              _buildBundleSection(context, l10n, isArabic, vm)
-            else
-              _buildNoBundleSection(context, l10n, isArabic),
-            const SizedBox(height: 16),
-
-            // C. Usage History (Merged directly into Home)
-            _buildHistorySection(context, isArabic, vm),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildPermissionBanner(BuildContext context, AppLocalizations l10n, HomeViewModel vm) {
-    return Card(
-      elevation: 0,
-      color: MegaColors.warning.withValues(alpha: 0.12),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: MegaColors.warning.withValues(alpha: 0.4)),
-      ),
-      child: Padding(
-        padding: const EdgeInsetsDirectional.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                const Icon(Icons.warning_amber_rounded, color: MegaColors.warning, size: 20),
-                const SizedBox(width: 8),
-                Text(
-                  l10n.usageAccessRequired,
-                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            Text(
-              l10n.usagePermissionRationale,
-              style: const TextStyle(fontSize: 12, height: 1.3),
-            ),
-            const SizedBox(height: 10),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton.icon(
-                onPressed: () => vm.openSettings(),
-                icon: const Icon(Icons.settings, size: 16),
-                label: Text(l10n.usageOpenSettings),
-                style: FilledButton.styleFrom(
-                  backgroundColor: MegaColors.warning,
-                  foregroundColor: Colors.black87,
-                  visualDensity: VisualDensity.compact,
-                ),
+              FilledButton.icon(
+                onPressed: () => OnboardingSheet.show(context, setupOnly: true),
+                icon: const Icon(Icons.add),
+                label: Text(l.bundleSetupTitle),
               ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildSyncErrorBanner(BuildContext context, bool isArabic) {
-    return Card(
-      elevation: 0,
-      color: MegaColors.danger.withValues(alpha: 0.08),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(10),
-        side: BorderSide(color: MegaColors.danger.withValues(alpha: 0.25)),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        child: Row(
-          children: [
-            const Icon(Icons.sync_problem, color: MegaColors.danger, size: 18),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                isArabic
-                    ? 'تعذر تحديث الاستهلاك الأخير. يتم عرض البيانات المحفوظة.'
-                    : 'Failed to sync latest usage. Showing cached data.',
-                style: const TextStyle(fontSize: 11),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildOutdatedDataBanner(BuildContext context, bool isArabic) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Row(
-        children: [
-          Icon(
-            Icons.access_time,
-            size: 14,
-            color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6),
-          ),
-          const SizedBox(width: 6),
-          Expanded(
-            child: Text(
-              isArabic
-                  ? 'البيانات قديمة — اسحب الشاشة للتحديث'
-                  : 'Usage data may be outdated — pull down to refresh',
-              style: TextStyle(
-                fontSize: 11,
-                color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildTodaySection(BuildContext context, bool isArabic, HomeViewModel vm) {
-    final todayMobile = ByteFormatter.parseComponents(vm.todayMobileBytes, isArabic: isArabic);
-    final todayWifiFormatted = ByteFormatter.format(vm.todayWifiBytes, isArabic: isArabic);
-
-    return Card(
-      elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(
-          color: Theme.of(context).colorScheme.outline.withValues(alpha: 0.2),
-        ),
-      ),
-      child: Padding(
-        padding: const EdgeInsetsDirectional.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  isArabic ? 'استهلاك اليوم' : "Today's Consumption",
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.7),
-                  ),
-                ),
-                Text(
-                  DateFormat('d MMM', isArabic ? 'ar' : 'en').format(DateTime.now()),
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.5),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-
-            // Hero Number: Today's Mobile Data
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.baseline,
-              textBaseline: TextBaseline.alphabetic,
-              children: [
-                Text(
-                  todayMobile.value >= 100
-                      ? todayMobile.value.toStringAsFixed(0)
-                      : todayMobile.value.toStringAsFixed(1),
-                  style: const TextStyle(
-                    fontSize: 44,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: -1,
-                    color: MegaColors.primary,
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  todayMobile.unit,
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                    color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.7),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  isArabic ? 'بيانات الجوال' : 'mobile',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.5),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            const Divider(height: 1),
-            const SizedBox(height: 10),
-
-            // Secondary: Wi-Fi usage
-            Row(
-              children: [
-                Icon(
-                  Icons.wifi,
-                  size: 14,
-                  color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6),
-                ),
-                const SizedBox(width: 4),
-                Text(
-                  isArabic ? 'واي فاي: $todayWifiFormatted' : 'Wi-Fi: $todayWifiFormatted',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.65),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildBundleSection(
-    BuildContext context,
-    AppLocalizations l10n,
-    bool isArabic,
-    HomeViewModel vm,
-  ) {
-    final remainingParsed = ByteFormatter.parseComponents(vm.remainingBytes, isArabic: isArabic);
-    final totalFormatted = ByteFormatter.format(vm.totalBundleBytes, isArabic: isArabic);
-    final safeDailyFormatted = ByteFormatter.format(vm.safeDailyAllowance, isArabic: isArabic);
-
-    final usedPct = vm.usedPercentage;
-    final isExpired = vm.isBundleExpired;
-
-    Color progressColor = MegaColors.primary;
-    if (usedPct >= 0.8) progressColor = MegaColors.warning;
-    if (usedPct >= 1.0 || isExpired) progressColor = MegaColors.danger;
-
-    final pace = vm.paceStatus;
-    final paceText = isArabic ? pace.statusTextAr : pace.statusTextEn;
-
-    final startStr = DateFormat('d MMM', isArabic ? 'ar' : 'en').format(vm.period.start);
-    final endStr = DateFormat('d MMM', isArabic ? 'ar' : 'en').format(vm.period.end);
-
-    return Card(
-      elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(
-          color: Theme.of(context).colorScheme.outline.withValues(alpha: 0.2),
-        ),
-      ),
-      child: Padding(
-        padding: const EdgeInsetsDirectional.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Row 1: Title & Days remaining
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Row(
-                  children: [
-                    Text(
-                      isArabic ? 'الباقة' : 'Bundle',
-                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      '$startStr – $endStr',
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.5),
-                      ),
-                    ),
-                  ],
-                ),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: isExpired
-                        ? MegaColors.danger.withValues(alpha: 0.12)
-                        : MegaColors.primaryContainerLight,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(
-                    isExpired ? l10n.homeBundleExpired : l10n.homeDaysLeft(vm.daysLeft),
-                    style: TextStyle(
-                      color: isExpired ? MegaColors.danger : MegaColors.primaryDark,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 10,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-
-            // Row 2: Remaining allowance
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.baseline,
-              textBaseline: TextBaseline.alphabetic,
-              children: [
-                Text(
-                  remainingParsed.value >= 100
-                      ? remainingParsed.value.toStringAsFixed(0)
-                      : remainingParsed.value.toStringAsFixed(1),
-                  style: const TextStyle(
-                    fontSize: 28,
-                    fontWeight: FontWeight.w900,
-                    color: MegaColors.primary,
-                  ),
-                ),
-                const SizedBox(width: 4),
-                Text(
-                  remainingParsed.unit,
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.bold,
-                    color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.7),
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  isArabic ? 'متبقية من $totalFormatted' : 'remaining of $totalFormatted',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6),
-                  ),
-                ),
-                const Spacer(),
-                Text(
-                  '${(usedPct * 100).toStringAsFixed(0)}%',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
-                    color: progressColor,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-
-            // Row 3: Progress bar
-            ClipRRect(
-              borderRadius: BorderRadius.circular(3),
-              child: LinearProgressIndicator(
-                value: usedPct,
-                backgroundColor: Theme.of(context).colorScheme.outline.withValues(alpha: 0.15),
-                color: progressColor,
-                minHeight: 6,
-              ),
-            ),
-            const SizedBox(height: 10),
-
-            // Row 4: Safe daily allowance & Pace Warning
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  isArabic ? 'المتاح يومياً: $safeDailyFormatted' : 'Safe daily: $safeDailyFormatted',
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.7),
-                  ),
-                ),
-                if (pace.willExceed)
-                  Text(
-                    paceText,
-                    style: const TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.bold,
-                      color: MegaColors.warning,
-                    ),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            const Divider(height: 1),
-            const SizedBox(height: 8),
-
-            // Action: Renew bundle
-            Align(
-              alignment: AlignmentDirectional.centerEnd,
-              child: TextButton.icon(
-                onPressed: () => _showRenewDialog(context, vm, l10n),
-                icon: const Icon(Icons.autorenew, size: 16),
-                label: Text(l10n.homeRenewBundle),
-                style: TextButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildNoBundleSection(BuildContext context, AppLocalizations l10n, bool isArabic) {
-    return Card(
-      elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(
-          color: Theme.of(context).colorScheme.outline.withValues(alpha: 0.2),
-        ),
-      ),
-      child: Padding(
-        padding: const EdgeInsetsDirectional.all(16),
-        child: Row(
-          children: [
-            const Icon(Icons.pie_chart_outline, size: 32, color: MegaColors.primary),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+            ] else if (period != null && checked != null) ...[
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                spacing: 8,
                 children: [
-                  Text(
-                    l10n.homeNoBundle,
-                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    isArabic
-                        ? 'اضبط سعة باقتك لمتابعة الرصيد المتبقي'
-                        : 'Set your bundle to track remaining data',
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6),
-                    ),
-                  ),
+                  Text(expired ? l.homeBundleExpired : l.homeRemaining, style: text.titleMedium),
+                  if (!expired)
+                    Text(l.homeDaysLeft(period.daysLeft(checked)), style: text.titleMedium),
                 ],
               ),
-            ),
-            FilledButton(
-              onPressed: () => OnboardingSheet.show(context),
-              style: FilledButton.styleFrom(
-                backgroundColor: MegaColors.primary,
-                visualDensity: VisualDensity.compact,
-              ),
-              child: Text(isArabic ? 'ضبط' : 'Set Up'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildHistorySection(BuildContext context, bool isArabic, HomeViewModel vm) {
-    final mobileTotalStr = ByteFormatter.format(vm.historyMobileTotal, isArabic: isArabic);
-    final wifiTotalStr = ByteFormatter.format(vm.historyWifiTotal, isArabic: isArabic);
-
-    return Card(
-      elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(
-          color: Theme.of(context).colorScheme.outline.withValues(alpha: 0.2),
-        ),
-      ),
-      child: Padding(
-        padding: const EdgeInsetsDirectional.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Header Row: Title & Period Selector
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
+              if (!expired)
                 Text(
-                  isArabic ? 'سجل الاستهلاك' : 'Usage History',
-                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
-                ),
-                SegmentedButton<int>(
-                  segments: [
-                    ButtonSegment(
-                      value: 7,
-                      label: Text(isArabic ? '7 أيام' : '7 Days', style: const TextStyle(fontSize: 11)),
-                    ),
-                    ButtonSegment(
-                      value: 30,
-                      label: Text(isArabic ? '30 يوماً' : '30 Days', style: const TextStyle(fontSize: 11)),
-                    ),
-                  ],
-                  selected: {vm.historyDays},
-                  onSelectionChanged: (set) {
-                    if (set.isNotEmpty) {
-                      vm.setHistoryDays(set.first);
-                    }
-                  },
-                  style: const ButtonStyle(
-                    visualDensity: VisualDensity.compact,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  bytes(remaining),
+                  style: text.displaySmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: remaining == 0 ? colors.error : colors.primary,
                   ),
                 ),
+              const SizedBox(height: 8),
+              if (used != null) ...[
+                LinearProgressIndicator(
+                  value: (used / vm.totalBundleBytes).clamp(0.0, 1.0),
+                  minHeight: 7,
+                  borderRadius: BorderRadius.circular(5),
+                  color: alert ? colors.error : colors.primary,
+                  backgroundColor: colors.outline,
+                ),
+                const SizedBox(height: 8),
+              ],
+              Text('${l.used} ${bytes(used)} ${l.homeOfBundle(bytes(vm.totalBundleBytes))}'),
+              Text(
+                '${l.ends} ${dates.format(period.end)} · ${times.format(period.end)}',
+                style: text.bodyMedium,
+              ),
+              if (budget != null) ...[
+                const SizedBox(height: 16),
+                Material(
+                  color: colors.primaryContainer,
+                  borderRadius: BorderRadius.circular(16),
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(l.todayLeft, style: text.titleSmall),
+                        Text(
+                          bytes(budget.availableToday),
+                          style: text.headlineSmall?.copyWith(fontWeight: FontWeight.bold),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          remaining == 0
+                              ? l.exhausted
+                              : budget.reserveReached
+                              ? l.atReserve
+                              : budget.aheadOfPace
+                              ? l.paceFast
+                              : used == 0
+                              ? l.paceZero
+                              : l.paceGood,
+                          style: text.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+                        ),
+                        if (vm.settings.reserveBytes > 0)
+                          Text('${l.reserve} · ${bytes(vm.settings.reserveBytes)}'),
+                      ],
+                    ),
+                  ),
+                ),
+              ] else if (!expired && status == UsageResultStatus.ok)
+                Text(l.noReading),
+              Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: TextButton.icon(
+                  onPressed: vm.renewing || vm.isLoading ? null : () => _renew(vm, l),
+                  icon: const Icon(Icons.autorenew),
+                  label: Text(l.homeRenewBundle),
+                ),
+              ),
+            ],
+            const SizedBox(height: 12),
+            Text(l.delayNote, style: text.bodySmall),
+            const Divider(height: 32),
+            Text(l.usageToday, style: text.titleMedium),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 18,
+              runSpacing: 4,
+              children: [
+                Text('${l.usageMobile} · ${bytes(vm.todayMobileBytes)}'),
+                Text('${l.usageWifi} · ${bytes(vm.todayWifiBytes)}'),
               ],
             ),
-            const SizedBox(height: 8),
-
-            // Summary of period
-            Text(
-              isArabic
-                  ? 'إجمالي الفترة: $mobileTotalStr بيانات جوال · $wifiTotalStr واي فاي'
-                  : 'Period total: $mobileTotalStr Mobile · $wifiTotalStr Wi-Fi',
-              style: TextStyle(
-                fontSize: 11,
-                color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6),
+            if (vm.todayMobileBytes != null)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(l.apps),
+                leading: Icon(Icons.data_usage, color: colors.primary),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => _apps(vm, l),
               ),
+            const Divider(height: 28),
+            Text(l.history, style: text.titleMedium),
+            const SizedBox(height: 8),
+            SegmentedButton<int>(
+              segments: [
+                ButtonSegment(value: 7, label: Text(l.sevenDays)),
+                ButtonSegment(value: 30, label: Text(l.thirtyDays)),
+              ],
+              selected: {vm.historyDays},
+              onSelectionChanged: (s) => vm.setHistoryDays(s.single),
             ),
             const SizedBox(height: 12),
-
-            // Compact Bar Chart
-            if (vm.historyData.isEmpty)
-              Container(
-                height: 140,
-                alignment: Alignment.center,
-                child: Text(
-                  isArabic ? 'لا توجد بيانات كافية للرسم البياني' : 'No usage records available yet',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.5),
-                  ),
+            if (vm.historyDelayed) Text(l.historyDelayed),
+            if (history.isEmpty)
+              Text(vm.isLoading ? l.noReading : l.noHistory)
+            else ...[
+              for (final mobile in [true, false])
+                Builder(
+                  builder: (_) {
+                    final values = history
+                        .map((d) => mobile ? d.mobileTotal : d.wifiTotal)
+                        .whereType<int>();
+                    final total = values.isEmpty ? null : values.reduce((a, b) => a + b);
+                    return Text(
+                      '${mobile ? l.usageMobile : l.usageWifi} · ${bytes(total)}'
+                      '${values.length < vm.historyDays ? " · ${l.partial}" : ""}',
+                    );
+                  },
                 ),
-              )
-            else
-              UsageBarChart(
-                data: vm.historyData,
-                isArabic: isArabic,
+              const SizedBox(height: 12),
+              if (history.length == vm.historyDays &&
+                  history.every((d) => d.mobileTotal != null && d.wifiTotal != null))
+                UsageBarChart(data: history, isArabic: ar),
+              ExpansionTile(
+                tilePadding: EdgeInsets.zero,
+                title: Text(l.history),
+                children: [
+                  for (final row in history.reversed)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(dates.format(DayRange.parseDay(row.day))),
+                      subtitle: Text(
+                        '${l.usageMobile} · ${bytes(row.mobileTotal)}\n${l.usageWifi} · ${bytes(row.wifiTotal)}',
+                      ),
+                    ),
+                ],
+              ),
+            ],
+            if (vm.pastBundles.isNotEmpty)
+              ExpansionTile(
+                tilePadding: EdgeInsets.zero,
+                title: Text(l.past),
+                children: [
+                  for (final b in vm.pastBundles)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(
+                        '${dates.format(DateTime.fromMillisecondsSinceEpoch(b.startMs))} – ${dates.format(DateTime.fromMillisecondsSinceEpoch(b.endMs))}',
+                      ),
+                      subtitle: Text(
+                        '${bytes(b.usedBytes)} ${l.homeOfBundle(bytes(b.sizeBytes))}${b.partial ? " · ${l.partial}" : ""}',
+                      ),
+                    ),
+                ],
               ),
           ],
         ),

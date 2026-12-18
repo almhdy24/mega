@@ -22,7 +22,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get navSettings => 'Settings';
 
   @override
-  String get homeRemaining => 'Remaining Data';
+  String get homeRemaining => 'Estimated remaining';
 
   @override
   String homeOfBundle(String total) {
@@ -51,7 +51,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get homeSetBundle =>
-      'Set up your bundle in Settings to track remaining data';
+      'Enter your limit and validity to plan what you can use today.';
 
   @override
   String get usageToday => 'Today';
@@ -67,7 +67,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get usageMobileUnsupported =>
-      'Mobile data stats unsupported on Android < 10';
+      'MEGA needs Android 9 or later for mobile history. Wi-Fi readings may still be available.';
 
   @override
   String get usageWifi => 'Wi-Fi';
@@ -95,7 +95,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get usagePermissionMissing => 'Access needed';
 
   @override
-  String get settingsBundleSize => 'Bundle Size (GB)';
+  String get settingsBundleSize => 'Bundle size';
 
   @override
   String get settingsCycleStart => 'Cycle Start Day';
@@ -110,7 +110,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsAlertsDescription =>
-      'Notify at 50%, 80%, and 100% of bundle';
+      'Choose alerts below. Android may delay delivery. Non-urgent alerts wait from 22:00 to 07:00.';
 
   @override
   String get settingsTheme => 'Theme';
@@ -196,17 +196,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get bundleValidity7Days => '7 Days (Weekly)';
 
   @override
-  String get bundleValidity30Days => '30 Days (Monthly)';
+  String get bundleValidity30Days => '30 days';
 
   @override
-  String get bundleAutoRenewLabel => 'Auto-renew when period ends';
+  String get bundleAutoRenewLabel =>
+      'Repeat this tracking period automatically';
 
   @override
-  String get onboardingWhyTitle => 'Accurate Mobile Data Tracking';
+  String get onboardingWhyTitle => 'Make your bundle last';
 
   @override
   String get onboardingWhyDesc =>
-      'MEGA tracks your remaining mobile data and daily safe pace. Lightweight, ad-free, and works completely offline on your device.';
+      'Set a daily plan and keep some data for essentials. MEGA works offline, without ads or accounts.';
 
   @override
   String get onboardingGrantButton => 'Grant Usage Access';
@@ -245,7 +246,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get onboardingUsagePermDesc =>
-      'To accurately track mobile data and Wi-Fi usage directly from Android.';
+      'Read Android estimates of mobile and Wi-Fi usage.';
 
   @override
   String get onboardingNotifPermTitle => 'Notifications (Optional)';
@@ -262,5 +263,116 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get onboardingAutoStartLiveNotice =>
-      'You can customize or disable the status bar speed meter anytime in Settings.';
+      'The live speed meter is optional. Turn it on in Settings.';
+
+  @override
+  String get startError => 'Could not open MEGA storage.';
+
+  @override
+  String get retry => 'Try again';
+
+  @override
+  String get refresh => 'Refresh';
+
+  @override
+  String get unavailable => 'Unavailable';
+
+  @override
+  String get noReading => 'Waiting for an Android reading';
+
+  @override
+  String get delayNote =>
+      'Android estimates across all SIMs. Readings can lag and differ from your carrier.';
+
+  @override
+  String get checked => 'Checked';
+
+  @override
+  String get used => 'Used';
+
+  @override
+  String get readError => 'Could not read mobile usage. Refresh to retry.';
+
+  @override
+  String get settingsError => 'Could not open Android settings.';
+
+  @override
+  String get history => 'Saved daily readings';
+
+  @override
+  String get partial => 'Incomplete';
+
+  @override
+  String get historyDelayed => 'Saved readings may be out of date.';
+
+  @override
+  String get noHistory => 'No saved readings yet.';
+
+  @override
+  String get sevenDays => '7 days';
+
+  @override
+  String get thirtyDays => '30 days';
+
+  @override
+  String get past => 'Recent bundles';
+
+  @override
+  String get todayLeft => 'Suggested limit for the rest of today';
+
+  @override
+  String get paceFast => 'Above pace. Save large downloads for Wi-Fi.';
+
+  @override
+  String get paceGood => 'On track for this bundle.';
+
+  @override
+  String get paceZero => 'Android has recorded no usage yet.';
+
+  @override
+  String get atReserve =>
+      'Only your reserve remains. Keep mobile data for essentials.';
+
+  @override
+  String get exhausted =>
+      'Limit reached. Check your carrier before using more.';
+
+  @override
+  String get reserve => 'Reserve for essentials';
+
+  @override
+  String get reserveHelp =>
+      'Optional. Excluded from daily suggestions. MEGA cannot block data use.';
+
+  @override
+  String get bundleError =>
+      'Enter a positive size and a reserve smaller than your bundle.';
+
+  @override
+  String get startDate => 'Start date';
+
+  @override
+  String get ends => 'Ends';
+
+  @override
+  String get renewConfirm =>
+      'Start tracking a new bundle now and save the previous period? This does not buy data.';
+
+  @override
+  String get apps => 'Mobile use by app today';
+
+  @override
+  String get appsHint =>
+      'Tap an app to check its mobile data settings and limit background use where available. Android can omit shared or hidden apps.';
+
+  @override
+  String get appsEmpty =>
+      'Android has not attributed mobile traffic to any visible app today.';
+
+  @override
+  String get notificationMissing => 'Enable notifications in Android settings';
+
+  @override
+  String get monitorError =>
+      'Could not start monitoring. Check permissions and try again.';
 }

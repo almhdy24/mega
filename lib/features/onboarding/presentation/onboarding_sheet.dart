@@ -1,21 +1,24 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+
 import '../../../app/theme/colors.dart';
+import '../../../core/format/bundle_input.dart';
 import '../../../core/platform/live_monitor_channel.dart';
 import '../../../core/prefs/settings_store.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../home/presentation/home_view_model.dart';
 
 class OnboardingSheet extends StatefulWidget {
-  const OnboardingSheet({super.key});
+  final bool setupOnly;
+  const OnboardingSheet({super.key, this.setupOnly = false});
 
-  static Future<void> show(BuildContext context) {
+  static Future<void> show(BuildContext context, {bool setupOnly = false}) {
     return showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
       backgroundColor: Colors.transparent,
-      builder: (_) => const OnboardingSheet(),
+      builder: (_) => OnboardingSheet(setupOnly: setupOnly),
     );
   }
 
@@ -23,62 +26,59 @@ class OnboardingSheet extends StatefulWidget {
   State<OnboardingSheet> createState() => _OnboardingSheetState();
 }
 
-class _OnboardingSheetState extends State<OnboardingSheet> with WidgetsBindingObserver {
+class _OnboardingSheetState extends State<OnboardingSheet> {
   final PageController _pageController = PageController();
   int _currentPage = 0;
 
   // Bundle setup state
-  final TextEditingController _sizeController = TextEditingController(text: '10');
+  final TextEditingController _sizeController = TextEditingController();
   bool _isGb = true;
   int _validityDays = 30;
-  bool _autoRenew = true;
+  bool _autoRenew = false;
+  bool invalid = false;
+  final reserve = TextEditingController();
+  DateTime? start;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
+    final settings = context.read<SettingsStore>();
+    if (settings.bundleBytes > 0) {
+      _isGb = settings.bundleBytes % 1073741824 == 0;
+      _sizeController.text = (settings.bundleBytes / (_isGb ? 1073741824 : 1048576))
+          .toString()
+          .replaceFirst(RegExp(r'\.0$'), '');
+      if (settings.reserveBytes > 0) reserve.text = (settings.reserveBytes / 1048576).toString();
+      _validityDays = settings.bundleValidityDays;
+      _autoRenew = settings.bundleAutoRenew;
+      if (settings.bundleStartMs > 0) {
+        start = DateTime.fromMillisecondsSinceEpoch(settings.bundleStartMs);
+      }
+    }
   }
 
   @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
+    reserve.dispose();
     _pageController.dispose();
     _sizeController.dispose();
     super.dispose();
   }
 
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && _currentPage == 1) {
-      // Recheck permissions when user returns from settings
-      context.read<HomeViewModel>().refresh();
-    }
-  }
-
-  void _finishOnboarding() async {
+  void _finishOnboarding() {
     final settings = context.read<SettingsStore>();
-    final parsed = double.tryParse(_sizeController.text.trim()) ?? 0;
-    final bytes = (_isGb ? (parsed * 1024 * 1024 * 1024) : (parsed * 1024 * 1024)).round();
-
-    if (bytes > 0) {
-      settings.bundleBytes = bytes;
-      settings.bundleValidityDays = _validityDays;
-      settings.bundleAutoRenew = _autoRenew;
-      settings.bundleStartMs = DateTime.now().millisecondsSinceEpoch;
-      settings.bundleId = 1;
+    final bytes = parseBundleBytes(_sizeController.text, gb: _isGb);
+    final keep = reserve.text.trim().isEmpty ? 0 : parseBundleBytes(reserve.text);
+    if (bytes == null || bytes <= 0 || keep == null || keep >= bytes) {
+      setState(() => invalid = true);
+      return;
     }
-
+    settings.bundleBytes = bytes;
+    settings.reserveBytes = keep;
+    settings.bundleValidityDays = _validityDays;
+    settings.bundleAutoRenew = _autoRenew;
+    settings.bundleStartMs = (start ?? DateTime.now()).millisecondsSinceEpoch;
     settings.hasSeenOnboarding = true;
-
-    // Auto enable status bar notification by default if notifications are allowed
-    if (settings.liveMonitorEnabled) {
-      final hasNotif = await LiveMonitorChannel.hasNotificationPermission();
-      if (hasNotif) {
-        await LiveMonitorChannel.start();
-      }
-    }
-
-    if (!mounted) return;
     context.read<HomeViewModel>().refresh();
     Navigator.of(context).pop();
   }
@@ -89,7 +89,8 @@ class _OnboardingSheetState extends State<OnboardingSheet> with WidgetsBindingOb
     final theme = Theme.of(context);
 
     return Container(
-      height: MediaQuery.of(context).size.height * 0.82,
+      height: MediaQuery.sizeOf(context).height * 0.88,
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       decoration: BoxDecoration(
         color: theme.colorScheme.surface,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
@@ -107,47 +108,50 @@ class _OnboardingSheetState extends State<OnboardingSheet> with WidgetsBindingOb
                 borderRadius: BorderRadius.circular(2),
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  TextButton(
-                    onPressed: () {
-                      context.read<SettingsStore>().hasSeenOnboarding = true;
-                      Navigator.of(context).pop();
-                    },
-                    child: Text(l10n.onboardingSkip),
-                  ),
-                  Row(
-                    children: List.generate(3, (index) {
-                      return Container(
-                        margin: const EdgeInsets.symmetric(horizontal: 3),
-                        width: _currentPage == index ? 20 : 6,
-                        height: 6,
-                        decoration: BoxDecoration(
-                          color: _currentPage == index
-                              ? MegaColors.primary
-                              : theme.colorScheme.outline.withValues(alpha: 0.4),
-                          borderRadius: BorderRadius.circular(3),
-                        ),
-                      );
-                    }),
-                  ),
-                  const SizedBox(width: 48), // balance skip button
-                ],
+            if (!widget.setupOnly)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    TextButton(
+                      onPressed: () {
+                        context.read<SettingsStore>().hasSeenOnboarding = true;
+                        Navigator.of(context).pop();
+                      },
+                      child: Text(l10n.onboardingSkip),
+                    ),
+                    Row(
+                      children: List.generate(3, (index) {
+                        return Container(
+                          margin: const EdgeInsets.symmetric(horizontal: 3),
+                          width: _currentPage == index ? 20 : 6,
+                          height: 6,
+                          decoration: BoxDecoration(
+                            color: _currentPage == index
+                                ? MegaColors.primary
+                                : theme.colorScheme.outline.withValues(alpha: 0.4),
+                            borderRadius: BorderRadius.circular(3),
+                          ),
+                        );
+                      }),
+                    ),
+                    const SizedBox(width: 48), // balance skip button
+                  ],
+                ),
               ),
-            ),
             Expanded(
-              child: PageView(
-                controller: _pageController,
-                onPageChanged: (page) => setState(() => _currentPage = page),
-                children: [
-                  _buildScreen1(context, l10n),
-                  _buildScreen2(context, l10n),
-                  _buildScreen3(context, l10n),
-                ],
-              ),
+              child: widget.setupOnly
+                  ? _buildScreen3(context, l10n)
+                  : PageView(
+                      controller: _pageController,
+                      onPageChanged: (page) => setState(() => _currentPage = page),
+                      children: [
+                        _buildScreen1(context, l10n),
+                        _buildScreen2(context, l10n),
+                        _buildScreen3(context, l10n),
+                      ],
+                    ),
             ),
           ],
         ),
@@ -246,7 +250,9 @@ class _OnboardingSheetState extends State<OnboardingSheet> with WidgetsBindingOb
                   Container(
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
-                      color: (vm.hasAccess ? MegaColors.success : MegaColors.primary).withValues(alpha: 0.12),
+                      color: (vm.hasAccess ? MegaColors.success : MegaColors.primary).withValues(
+                        alpha: 0.12,
+                      ),
                       shape: BoxShape.circle,
                     ),
                     child: Icon(
@@ -287,7 +293,16 @@ class _OnboardingSheetState extends State<OnboardingSheet> with WidgetsBindingOb
                     )
                   else
                     FilledButton(
-                      onPressed: () => vm.usageRepository.usageSource.openAccessSettings(),
+                      onPressed: () async {
+                        try {
+                          await vm.openSettings();
+                        } catch (_) {
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context)
+                                .showSnackBar(SnackBar(content: Text(l10n.settingsError)));
+                          }
+                        }
+                      },
                       style: FilledButton.styleFrom(
                         backgroundColor: MegaColors.primary,
                         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -319,11 +334,14 @@ class _OnboardingSheetState extends State<OnboardingSheet> with WidgetsBindingOb
                   Container(
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
-                      color: (vm.hasNotificationAccess ? MegaColors.success : MegaColors.primary).withValues(alpha: 0.12),
+                      color: (vm.hasNotificationAccess ? MegaColors.success : MegaColors.primary)
+                          .withValues(alpha: 0.12),
                       shape: BoxShape.circle,
                     ),
                     child: Icon(
-                      vm.hasNotificationAccess ? Icons.notifications_active_outlined : Icons.notifications_none,
+                      vm.hasNotificationAccess
+                          ? Icons.notifications_active_outlined
+                          : Icons.notifications_none,
                       color: vm.hasNotificationAccess ? MegaColors.success : MegaColors.primary,
                       size: 24,
                     ),
@@ -426,31 +444,55 @@ class _OnboardingSheetState extends State<OnboardingSheet> with WidgetsBindingOb
             style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 16),
-          // Bundle size input
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _sizeController,
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                  decoration: InputDecoration(
-                    labelText: l10n.settingsBundleSize,
-                    border: const OutlineInputBorder(),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              SegmentedButton<bool>(
-                segments: [
-                  ButtonSegment<bool>(value: true, label: Text(l10n.commonGb)),
-                  ButtonSegment<bool>(value: false, label: Text(l10n.commonMb)),
-                ],
-                selected: {_isGb},
-                onSelectionChanged: (s) => setState(() => _isGb = s.first),
-              ),
-            ],
+          TextField(
+            controller: _sizeController,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: InputDecoration(
+              labelText: l10n.settingsBundleSize,
+              border: const OutlineInputBorder(),
+            ),
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 8),
+          SegmentedButton<bool>(
+            segments: [
+              ButtonSegment(value: true, label: Text(l10n.commonGb)),
+              ButtonSegment(value: false, label: Text(l10n.commonMb)),
+            ],
+            selected: {_isGb},
+            onSelectionChanged: (s) => setState(() => _isGb = s.first),
+          ),
+          const SizedBox(height: 16),
+          TextField(
+            controller: reserve,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: InputDecoration(
+              labelText: l10n.reserve,
+              suffixText: l10n.commonMb,
+              helperText: l10n.reserveHelp,
+              helperMaxLines: 4,
+              border: const OutlineInputBorder(),
+            ),
+          ),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(l10n.startDate),
+            subtitle: Text(
+              start == null
+                  ? l10n.usageToday
+                  : MaterialLocalizations.of(context).formatMediumDate(start!),
+            ),
+            trailing: const Icon(Icons.calendar_today_outlined),
+            onTap: () async {
+              final now = DateTime.now();
+              final picked = await showDatePicker(
+                context: context,
+                firstDate: DateTime(2000),
+                lastDate: now,
+                initialDate: start?.isBefore(now) == true ? start : now,
+              );
+              if (mounted && picked != null) setState(() => start = picked);
+            },
+          ),
           // Validity
           Text(
             l10n.bundleValidityDays,
@@ -478,6 +520,7 @@ class _OnboardingSheetState extends State<OnboardingSheet> with WidgetsBindingOb
             ],
           ),
           const SizedBox(height: 16),
+          if (![1, 7, 30].contains(_validityDays)) Text('$_validityDays'),
           // Auto renew
           SwitchListTile(
             title: Text(l10n.bundleAutoRenewLabel, style: const TextStyle(fontSize: 14)),
@@ -486,6 +529,8 @@ class _OnboardingSheetState extends State<OnboardingSheet> with WidgetsBindingOb
             contentPadding: EdgeInsets.zero,
           ),
           const SizedBox(height: 24),
+          if (invalid)
+            Text(l10n.bundleError, style: TextStyle(color: Theme.of(context).colorScheme.error)),
           SizedBox(
             width: double.infinity,
             child: FilledButton(
@@ -494,7 +539,7 @@ class _OnboardingSheetState extends State<OnboardingSheet> with WidgetsBindingOb
                 backgroundColor: MegaColors.primary,
                 padding: const EdgeInsets.symmetric(vertical: 14),
               ),
-              child: Text(l10n.onboardingStartUsing),
+              child: Text(widget.setupOnly ? l10n.commonSave : l10n.onboardingStartUsing),
             ),
           ),
         ],

@@ -2,13 +2,13 @@ name: release
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'verify/**']
     tags: ['v*']
   pull_request:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   verify:
@@ -24,6 +24,17 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get
+      - run: flutter gen-l10n
+      - name: Check Arabic and English messages
+        run: |
+          python3 - <<'PY'
+          import json, pathlib
+          def messages(locale):
+              path = pathlib.Path(f'lib/l10n/app_{locale}.arb')
+              return {k for k, v in json.loads(path.read_text()).items() if not k.startswith('@') and v.strip()}
+          assert messages('ar') == messages('en'), messages('ar') ^ messages('en')
+          PY
+      - run: dart analyze
       - run: flutter analyze
       - run: flutter test
       - name: Run Android unit tests
@@ -34,7 +45,9 @@ jobs:
 
   release:
     needs: verify
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/heads/verify/')
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+
 import '../../../app/theme/colors.dart';
 import '../../../core/app_info.dart';
 
@@ -10,9 +11,7 @@ class AboutScreen extends StatelessWidget {
     final isArabic = Localizations.localeOf(context).languageCode == 'ar';
 
     return Scaffold(
-      appBar: AppBar(
-        title: Text(isArabic ? 'عن التطبيق' : 'About App'),
-      ),
+      appBar: AppBar(title: Text(isArabic ? 'عن التطبيق' : 'About App')),
       body: ListView(
         padding: const EdgeInsetsDirectional.all(16),
         children: [
@@ -75,7 +74,9 @@ class AboutScreen extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    isArabic ? 'تطوير ${AppInfo.developerBrand}' : 'Developed by ${AppInfo.developerBrand}',
+                    isArabic
+                        ? 'تطوير ${AppInfo.developerBrand}'
+                        : 'Developed by ${AppInfo.developerBrand}',
                     style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
                   ),
                   const SizedBox(height: 8),
@@ -103,17 +104,13 @@ class AboutScreen extends StatelessWidget {
                     decoration: BoxDecoration(
                       color: MegaColors.primary.withValues(alpha: 0.08),
                       borderRadius: BorderRadius.circular(10),
-                      border: Border.all(
-                        color: MegaColors.primary.withValues(alpha: 0.2),
-                      ),
+                      border: Border.all(color: MegaColors.primary.withValues(alpha: 0.2)),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          isArabic
-                              ? 'عندك فكرة تطبيق أو محتاج نظام يساعدك في شغلك؟ تواصل معي.'
-                              : 'Have an app idea or need a software system tailored to your workflow? Get in touch.',
+                          isArabic ? 'عندك فكرة تطبيق أو محتاج نظام يساعدك في شغلك؟ تواصل معي.' : 'Have an app idea or need a software system tailored to your workflow? Get in touch.',
                           style: const TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.bold,
@@ -168,7 +165,7 @@ class AboutScreen extends StatelessWidget {
                 const Divider(height: 1),
                 _buildInfoTile(
                   title: isArabic ? 'الترخيص' : 'License',
-                  value: '${AppInfo.licenseName} (مفتوح المصدر)',
+                  value: AppInfo.licenseName,
                   icon: Icons.description_outlined,
                 ),
               ],
@@ -183,7 +180,10 @@ class AboutScreen extends StatelessWidget {
                 ListTile(
                   leading: const Icon(Icons.privacy_tip_outlined, color: MegaColors.primary),
                   title: Text(isArabic ? 'سياسة الخصوصية' : 'Privacy Policy'),
-                  subtitle: const Text('almhdy24.com/products/mega/privacy.html', style: TextStyle(fontSize: 11)),
+                  subtitle: const Text(
+                    'almhdy24.com/products/mega/privacy.html',
+                    style: TextStyle(fontSize: 11),
+                  ),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () {
                     _showWebDialog(
@@ -200,7 +200,10 @@ class AboutScreen extends StatelessWidget {
                 ListTile(
                   leading: const Icon(Icons.gavel_outlined, color: MegaColors.primary),
                   title: Text(isArabic ? 'شروط الاستخدام' : 'Terms of Service'),
-                  subtitle: const Text('almhdy24.com/products/mega/terms.html', style: TextStyle(fontSize: 11)),
+                  subtitle: const Text(
+                    'almhdy24.com/products/mega/terms.html',
+                    style: TextStyle(fontSize: 11),
+                  ),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () {
                     _showWebDialog(
@@ -221,18 +224,11 @@ class AboutScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildInfoTile({
-    required String title,
-    required String value,
-    required IconData icon,
-  }) {
+  Widget _buildInfoTile({required String title, required String value, required IconData icon}) {
     return ListTile(
       leading: Icon(icon, color: MegaColors.primary, size: 20),
       title: Text(title, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-      subtitle: SelectableText(
-        value,
-        style: const TextStyle(fontSize: 12),
-      ),
+      subtitle: SelectableText(value, style: const TextStyle(fontSize: 12)),
     );
   }
 
@@ -252,17 +248,11 @@ class AboutScreen extends StatelessWidget {
           children: [
             Text(summary, style: const TextStyle(fontSize: 13, height: 1.4)),
             const SizedBox(height: 12),
-            SelectableText(
-              url,
-              style: const TextStyle(fontSize: 11, color: MegaColors.primary),
-            ),
+            SelectableText(url, style: const TextStyle(fontSize: 11, color: MegaColors.primary)),
           ],
         ),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('إغلاق / Close'),
-          ),
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إغلاق / Close')),
         ],
       ),
     );

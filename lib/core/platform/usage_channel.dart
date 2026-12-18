@@ -1,109 +1,42 @@
 import 'package:flutter/services.dart';
 
 class UsageTotals {
-  final int mobileRx;
-  final int mobileTx;
-  final int wifiRx;
-  final int wifiTx;
-  final bool mobileSupported;
-
-  const UsageTotals({
-    required this.mobileRx,
-    required this.mobileTx,
-    required this.wifiRx,
-    required this.wifiTx,
-    this.mobileSupported = true,
-  });
-
-  const UsageTotals.zero({this.mobileSupported = true})
-      : mobileRx = 0,
-        mobileTx = 0,
-        wifiRx = 0,
-        wifiTx = 0;
-
-  int get mobileTotal => mobileRx + mobileTx;
-  int get wifiTotal => wifiRx + wifiTx;
-  int get grandTotal => mobileTotal + wifiTotal;
-
-  UsageTotals copyWith({
-    int? mobileRx,
-    int? mobileTx,
-    int? wifiRx,
-    int? wifiTx,
-    bool? mobileSupported,
-  }) {
-    return UsageTotals(
-      mobileRx: mobileRx ?? this.mobileRx,
-      mobileTx: mobileTx ?? this.mobileTx,
-      wifiRx: wifiRx ?? this.wifiRx,
-      wifiTx: wifiTx ?? this.wifiTx,
-      mobileSupported: mobileSupported ?? this.mobileSupported,
-    );
-  }
-
-  UsageTotals operator +(UsageTotals other) {
-    return UsageTotals(
-      mobileRx: mobileRx + other.mobileRx,
-      mobileTx: mobileTx + other.mobileTx,
-      wifiRx: wifiRx + other.wifiRx,
-      wifiTx: wifiTx + other.wifiTx,
-      mobileSupported: mobileSupported && other.mobileSupported,
-    );
-  }
+  final int? mobileRx, mobileTx, wifiRx, wifiTx;
+  const UsageTotals({this.mobileRx, this.mobileTx, this.wifiRx, this.wifiTx});
+  const UsageTotals.zero() : mobileRx = 0, mobileTx = 0, wifiRx = 0, wifiTx = 0;
+  int? get mobileTotal => mobileRx == null || mobileTx == null ? null : mobileRx! + mobileTx!;
+  int? get wifiTotal => wifiRx == null || wifiTx == null ? null : wifiRx! + wifiTx!;
 }
 
-enum UsageResultStatus {
-  ok,
-  denied,
-  unsupported,
-  error,
-}
+enum UsageResultStatus { ok, denied, unsupported, error }
 
 class UsageResult {
   final UsageResultStatus status;
   final UsageTotals totals;
   final String? message;
 
-  const UsageResult({
-    required this.status,
-    this.totals = const UsageTotals.zero(),
-    this.message,
-  });
+  const UsageResult({required this.status, this.totals = const UsageTotals(), this.message});
 
-  const UsageResult.ok(this.totals)
-      : status = UsageResultStatus.ok,
-        message = null;
+  const UsageResult.ok(this.totals) : status = UsageResultStatus.ok, message = null;
 
   const UsageResult.denied()
-      : status = UsageResultStatus.denied,
-        totals = const UsageTotals.zero(),
-        message = null;
+    : status = UsageResultStatus.denied,
+      totals = const UsageTotals(),
+      message = null;
 
-  const UsageResult.unsupported([this.totals = const UsageTotals.zero(mobileSupported: false)])
-      : status = UsageResultStatus.unsupported,
-        message = null;
+  const UsageResult.unsupported([this.totals = const UsageTotals()])
+    : status = UsageResultStatus.unsupported,
+      message = null;
 
   const UsageResult.error(this.message)
-      : status = UsageResultStatus.error,
-        totals = const UsageTotals.zero();
+    : status = UsageResultStatus.error,
+      totals = const UsageTotals();
 }
 
 class AppUsageItem {
-  final int uid;
-  final String packageName;
-  final String appName;
+  final String packageName, appName;
   final int mobileBytes;
-  final int wifiBytes;
-
-  const AppUsageItem({
-    required this.uid,
-    required this.packageName,
-    required this.appName,
-    required this.mobileBytes,
-    required this.wifiBytes,
-  });
-
-  int get totalBytes => mobileBytes + wifiBytes;
+  const AppUsageItem({required this.packageName, required this.appName, required this.mobileBytes});
 }
 
 abstract class UsageSource {
@@ -115,7 +48,7 @@ abstract class UsageSource {
     required DateTime endLocal,
     int limit = 10,
   });
-  Future<String> networkType();
+
   Future<void> scheduleAlertWorker();
   Future<void> cancelAlertWorker();
 }
@@ -142,13 +75,12 @@ class PlatformUsageSource implements UsageSource {
     }
   }
 
-  @override
-  Future<String> networkType() async {
+  static Future<bool> openAppSettings(String packageName) async {
     try {
-      final res = await _channel.invokeMethod<String>('networkType');
-      return res ?? 'none';
+      return await _channel.invokeMethod<bool>('openAppSettings', {'packageName': packageName}) ==
+          true;
     } catch (_) {
-      return 'none';
+      return false;
     }
   }
 
@@ -165,23 +97,23 @@ class PlatformUsageSource implements UsageSource {
         'endMs': endLocal.millisecondsSinceEpoch,
       });
 
-      if (res == null) {
-        return const UsageResult.error('استجابة فارغة من النظام');
+      if (res == null) return const UsageResult.error('empty');
+      int? counter(String name) {
+        final value = res[name];
+        return value is int && value >= 0 ? value : null;
       }
 
-      final mobileSupported = (res['mobileSupported'] as bool?) ?? true;
+      final supported = res['mobileSupported'] == true;
       final totals = UsageTotals(
-        mobileRx: (res['mobileRx'] as num?)?.toInt() ?? 0,
-        mobileTx: (res['mobileTx'] as num?)?.toInt() ?? 0,
-        wifiRx: (res['wifiRx'] as num?)?.toInt() ?? 0,
-        wifiTx: (res['wifiTx'] as num?)?.toInt() ?? 0,
-        mobileSupported: mobileSupported,
+        mobileRx: supported ? counter('mobileRx') : null,
+        mobileTx: supported ? counter('mobileTx') : null,
+        wifiRx: counter('wifiRx'),
+        wifiTx: counter('wifiTx'),
       );
-
-      if (!mobileSupported) {
-        return UsageResult.unsupported(totals);
+      if (res['mobileSupported'] == false) return UsageResult.unsupported(totals);
+      if (totals.mobileTotal == null) {
+        return UsageResult(status: UsageResultStatus.error, totals: totals);
       }
-
       return UsageResult.ok(totals);
     } on PlatformException catch (e) {
       return UsageResult.error(e.message ?? e.code);
@@ -196,31 +128,21 @@ class PlatformUsageSource implements UsageSource {
     required DateTime endLocal,
     int limit = 10,
   }) async {
-    try {
-      final access = await hasAccess();
-      if (!access) return [];
-
-      final list = await _channel.invokeListMethod<Map<dynamic, dynamic>>('queryTopApps', {
-        'startMs': startLocal.millisecondsSinceEpoch,
-        'endMs': endLocal.millisecondsSinceEpoch,
-        'limit': limit,
-      });
-
-      if (list == null) return [];
-
-      return list.map((item) {
-        final map = Map<String, dynamic>.from(item);
-        return AppUsageItem(
-          uid: (map['uid'] as num?)?.toInt() ?? 0,
-          packageName: map['packageName']?.toString() ?? '',
-          appName: map['appName']?.toString() ?? '',
-          mobileBytes: (map['mobileBytes'] as num?)?.toInt() ?? 0,
-          wifiBytes: (map['wifiBytes'] as num?)?.toInt() ?? 0,
-        );
-      }).toList();
-    } catch (_) {
-      return [];
-    }
+    final list = await _channel.invokeListMethod<Map<dynamic, dynamic>>('queryTopApps', {
+      'startMs': startLocal.millisecondsSinceEpoch,
+      'endMs': endLocal.millisecondsSinceEpoch,
+      'limit': limit,
+    });
+    if (list == null) throw StateError('queryTopApps');
+    return list
+        .map(
+          (item) => AppUsageItem(
+            packageName: item['packageName'] as String,
+            appName: item['appName'] as String,
+            mobileBytes: item['mobileBytes'] as int,
+          ),
+        )
+        .toList();
   }
 
   @override

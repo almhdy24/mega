@@ -6,7 +6,7 @@ import android.app.usage.NetworkStatsManager
 import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -39,21 +39,15 @@ class UsagePlugin(private val ctx: Context) : MethodChannel.MethodCallHandler {
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "hasUsageAccess" -> result.success(UsageQuery.hasAccess(ctx))
-            "networkType" -> {
+            "openAppSettings" -> {
+                val pkg = call.argument<String>("packageName")
                 try {
-                    val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-                    val net = cm?.activeNetwork
-                    val caps = cm?.getNetworkCapabilities(net)
-                    val type = when {
-                        caps == null -> "none"
-                        caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
-                        caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "mobile"
-                        caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "ethernet"
-                        else -> "none"
-                    }
-                    result.success(type)
-                } catch (t: Throwable) {
-                    result.success("none")
+                    require(!pkg.isNullOrBlank())
+                    ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.fromParts("package", pkg, null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    result.success(true)
+                } catch (_: Exception) {
+                    result.success(false)
                 }
             }
             "openUsageAccessSettings" -> {
@@ -140,121 +134,74 @@ object UsageQuery {
         return mode == AppOpsManager.MODE_ALLOWED
     }
 
-    fun range(ctx: Context, startMs: Long, endMs: Long): Map<String, Any> {
-        val nsm = ctx.getSystemService(Context.NETWORK_STATS_SERVICE) as? NetworkStatsManager
-            ?: return mapOf(
-                "mobileRx" to 0L,
-                "mobileTx" to 0L,
-                "wifiRx" to 0L,
-                "wifiTx" to 0L,
-                "mobileSupported" to false
-            )
+    // Android 9 introduced the null-subscriber mobile wildcard. Older builds
+    // may match no SIM at all and still return a successful zero.
+    private val supportsMobile get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
 
-        var mobileSupported = Build.VERSION.SDK_INT >= 29
-        var mRx = 0L
-        var mTx = 0L
+    fun range(ctx: Context, startMs: Long, endMs: Long, includeWifi: Boolean = true): Map<String, Any> {
+        val result = mutableMapOf<String, Any>("mobileSupported" to supportsMobile)
+        if (startMs >= endMs || !hasAccess(ctx)) return result
+        val manager = ctx.getSystemService(NetworkStatsManager::class.java) ?: return result
+        fun read(type: Int, prefix: String) {
+            val bucket = try {
+                manager.querySummaryForDevice(type, null, startMs, endMs)
+            } catch (_: Exception) {
+                null
+            } ?: return
+            if (bucket.rxBytes < 0 || bucket.txBytes < 0) return
+            result["${prefix}Rx"] = bucket.rxBytes
+            result["${prefix}Tx"] = bucket.txBytes
+        }
+        if (supportsMobile) read(ConnectivityManager.TYPE_MOBILE, "mobile")
+        if (includeWifi) read(ConnectivityManager.TYPE_WIFI, "wifi")
+        return result
+    }
 
-        if (Build.VERSION.SDK_INT >= 29) {
-            try {
-                val b = nsm.querySummaryForDevice(ConnectivityManager.TYPE_MOBILE, null, startMs, endMs)
-                mRx = b.rxBytes
-                mTx = b.txBytes
-            } catch (_: Throwable) {
-                mobileSupported = false
+    private fun bytes(range: Map<String, Any>?, prefix: String): Long? {
+        if (range == null) return null
+        val rx = (range.get("${prefix}Rx") as? Number)?.toLong() ?: return null
+        val tx = (range["${prefix}Tx"] as? Number)?.toLong() ?: return null
+        return if (rx < 0 || tx < 0 || Long.MAX_VALUE - rx < tx) null else rx + tx
+    }
+
+    fun parseMobileBytes(rangeResult: Map<String, Any>?): Long? =
+        if (rangeResult?.get("mobileSupported") == true) bytes(rangeResult, "mobile") else null
+
+    fun parseWifiBytes(rangeResult: Map<String, Any>?): Long? = bytes(rangeResult, "wifi")
+
+    fun mobile(ctx: Context, startMs: Long, endMs: Long) =
+        parseMobileBytes(range(ctx, startMs, endMs, includeWifi = false))
+
+    fun topApps(ctx: Context, startMs: Long, endMs: Long, limit: Int): List<Map<String, Any>> {
+        check(supportsMobile && hasAccess(ctx) && endMs > startMs)
+        val manager = checkNotNull(ctx.getSystemService(NetworkStatsManager::class.java))
+        val totals = mutableMapOf<Int, Long>()
+        val stats = checkNotNull(manager.querySummary(ConnectivityManager.TYPE_MOBILE, null, startMs, endMs))
+        try {
+            val bucket = NetworkStats.Bucket()
+            while (stats.hasNextBucket()) {
+                check(stats.getNextBucket(bucket))
+                if (bucket.uid < 0 || bucket.rxBytes < 0 || bucket.txBytes < 0) continue
+                val bytes = bucket.rxBytes + bucket.txBytes
+                if (bytes > 0) totals[bucket.uid] = (totals[bucket.uid] ?: 0L) + bytes
             }
-        } else {
-            // Android 8.0-9.0 (API 26-28) requires READ_PHONE_STATE/subscriberId for mobile stats
-            mobileSupported = false
+        } finally {
+            stats.close()
         }
 
-        var wRx = 0L
-        var wTx = 0L
-        try {
-            val b = nsm.querySummaryForDevice(ConnectivityManager.TYPE_WIFI, null, startMs, endMs)
-            wRx = b.rxBytes
-            wTx = b.txBytes
-        } catch (_: Throwable) {}
-
-        return mapOf(
-            "mobileRx" to mRx,
-            "mobileTx" to mTx,
-            "wifiRx" to wRx,
-            "wifiTx" to wTx,
-            "mobileSupported" to mobileSupported
-        )
-    }
-
-    fun parseMobileBytes(rangeResult: Map<String, Any>?): Long? {
-        if (rangeResult == null) return null
-        val supported = rangeResult["mobileSupported"] as? Boolean ?: true
-        if (!supported) return null
-        val rx = (rangeResult["mobileRx"] as? Number)?.toLong() ?: 0L
-        val tx = (rangeResult["mobileTx"] as? Number)?.toLong() ?: 0L
-        return (rx + tx).coerceAtLeast(0L)
-    }
-
-    fun parseWifiBytes(rangeResult: Map<String, Any>?): Long? {
-        if (rangeResult == null) return null
-        val rx = (rangeResult["wifiRx"] as? Number)?.toLong() ?: 0L
-        val tx = (rangeResult["wifiTx"] as? Number)?.toLong() ?: 0L
-        return (rx + tx).coerceAtLeast(0L)
-    }
-
-    fun topApps(ctx: Context, startMs: Long, endMs: Long, limit: Int = 10): List<Map<String, Any>> {
-        val nsm = ctx.getSystemService(Context.NETWORK_STATS_SERVICE) as? NetworkStatsManager ?: return emptyList()
-        if (Build.VERSION.SDK_INT < 28) return emptyList()
-
-        val uidMobile = mutableMapOf<Int, Long>()
-        val uidWifi = mutableMapOf<Int, Long>()
-
-        try {
-            val stats = nsm.querySummary(ConnectivityManager.TYPE_MOBILE, null, startMs, endMs)
-            val bucket = NetworkStats.Bucket()
-            while (stats.hasNextBucket()) {
-                stats.getNextBucket(bucket)
-                val uid = bucket.uid
-                if (uid > 0) {
-                    val bytes = bucket.rxBytes + bucket.txBytes
-                    uidMobile[uid] = (uidMobile[uid] ?: 0L) + bytes
-                }
-            }
-            stats.close()
-        } catch (_: Throwable) {}
-
-        try {
-            val stats = nsm.querySummary(ConnectivityManager.TYPE_WIFI, null, startMs, endMs)
-            val bucket = NetworkStats.Bucket()
-            while (stats.hasNextBucket()) {
-                stats.getNextBucket(bucket)
-                val uid = bucket.uid
-                if (uid > 0) {
-                    val bytes = bucket.rxBytes + bucket.txBytes
-                    uidWifi[uid] = (uidWifi[uid] ?: 0L) + bytes
-                }
-            }
-            stats.close()
-        } catch (_: Throwable) {}
-
-        val allUids = (uidMobile.keys + uidWifi.keys).toSet()
-        val sortedUids = allUids.sortedByDescending { (uidMobile[it] ?: 0L) + (uidWifi[it] ?: 0L) }.take(limit)
-
+        // Never assign a shared UID to the first package, or add UID totals
+        // to device totals. Package visibility can make this list incomplete.
         val pm = ctx.packageManager
-        return sortedUids.map { uid ->
-            val packages = try { pm.getPackagesForUid(uid) } catch (_: Throwable) { null }
-            val pkg = packages?.firstOrNull() ?: "UID $uid"
-            val label = try {
-                val appInfo = pm.getApplicationInfo(pkg, 0)
-                pm.getApplicationLabel(appInfo).toString()
-            } catch (_: Throwable) {
-                pkg
+        return totals.entries.sortedByDescending { it.value }.mapNotNull { (uid, bytes) ->
+            try {
+                val pkg = pm.getPackagesForUid(uid)?.singleOrNull() ?: return@mapNotNull null
+                val info = pm.getApplicationInfo(pkg, 0)
+                if (info.uid != uid || pm.getPackageInfo(pkg, 0).sharedUserId != null) return@mapNotNull null
+                mapOf("packageName" to pkg, "appName" to pm.getApplicationLabel(info).toString(),
+                    "mobileBytes" to bytes)
+            } catch (_: Exception) {
+                null
             }
-            mapOf(
-                "uid" to uid,
-                "packageName" to pkg,
-                "appName" to label,
-                "mobileBytes" to (uidMobile[uid] ?: 0L),
-                "wifiBytes" to (uidWifi[uid] ?: 0L)
-            )
-        }
+        }.take(limit.coerceIn(1, 20))
     }
 }

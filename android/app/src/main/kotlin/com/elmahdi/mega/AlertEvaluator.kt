@@ -58,7 +58,8 @@ object AlertEvaluator {
         state: AlertState,
         currentHour: Int = -1,
         quietStartHour: Int = -1,
-        quietEndHour: Int = -1
+        quietEndHour: Int = -1,
+        arabic: Boolean = true
     ): Pair<List<AlertToFire>, AlertState> {
         // If bundle changed (renewed or new id), clear fired rules
         val effectiveState = if (bundle != null && bundle.id != state.bundleId) {
@@ -90,8 +91,9 @@ object AlertEvaluator {
                                     ruleId = rule.id,
                                     type = rule.type,
                                     channel = if (rule.threshold >= 100) "urgent" else rule.channel,
-                                    title = "تنبيه الباقة: تم استهلاك ${rule.threshold}%",
-                                    body = "وصل استهلاكك إلى ${rule.threshold}% من سعة باقتك المحددة.",
+                                    title = if (arabic) "استهلكت $pct% من الباقة" else "$pct% of bundle used",
+                                    body = if (arabic) "حسب تقدير أندرويد لكل الشرائح. راجع رصيدك لدى المشغّل."
+                                        else "Android estimate across all SIMs. Check your carrier balance.",
                                     isUrgent = rule.threshold >= 100
                                 )
                             )
@@ -218,6 +220,7 @@ object AlertEvaluator {
 
         // Apply quiet hours filter: suppress non-urgent alerts during quiet hours
         val finalAlerts = if (inQuiet) {
+            if (toFire.none { it.isUrgent }) newlyFired.removeAll(toFire.map { it.ruleId }.toSet())
             toFire.filter { it.isUrgent }
         } else {
             toFire

@@ -42,9 +42,9 @@ class LiveMonitorChannel {
   static Future<bool> hasNotificationPermission() async {
     try {
       final res = await _channel.invokeMethod<bool>('hasNotificationPermission');
-      return res ?? true;
+      return res ?? false;
     } catch (_) {
-      return true;
+      return false;
     }
   }
 

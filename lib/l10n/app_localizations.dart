@@ -125,7 +125,7 @@ abstract class AppLocalizations {
   /// No description provided for @homeRemaining.
   ///
   /// In en, this message translates to:
-  /// **'Remaining Data'**
+  /// **'Estimated remaining'**
   String get homeRemaining;
 
   /// No description provided for @homeOfBundle.
@@ -161,7 +161,7 @@ abstract class AppLocalizations {
   /// No description provided for @homeSetBundle.
   ///
   /// In en, this message translates to:
-  /// **'Set up your bundle in Settings to track remaining data'**
+  /// **'Enter your limit and validity to plan what you can use today.'**
   String get homeSetBundle;
 
   /// No description provided for @usageToday.
@@ -191,7 +191,7 @@ abstract class AppLocalizations {
   /// No description provided for @usageMobileUnsupported.
   ///
   /// In en, this message translates to:
-  /// **'Mobile data stats unsupported on Android < 10'**
+  /// **'MEGA needs Android 9 or later for mobile history. Wi-Fi readings may still be available.'**
   String get usageMobileUnsupported;
 
   /// No description provided for @usageWifi.
@@ -245,7 +245,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsBundleSize.
   ///
   /// In en, this message translates to:
-  /// **'Bundle Size (GB)'**
+  /// **'Bundle size'**
   String get settingsBundleSize;
 
   /// No description provided for @settingsCycleStart.
@@ -269,7 +269,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsAlertsDescription.
   ///
   /// In en, this message translates to:
-  /// **'Notify at 50%, 80%, and 100% of bundle'**
+  /// **'Choose alerts below. Android may delay delivery. Non-urgent alerts wait from 22:00 to 07:00.'**
   String get settingsAlertsDescription;
 
   /// No description provided for @settingsTheme.
@@ -431,25 +431,25 @@ abstract class AppLocalizations {
   /// No description provided for @bundleValidity30Days.
   ///
   /// In en, this message translates to:
-  /// **'30 Days (Monthly)'**
+  /// **'30 days'**
   String get bundleValidity30Days;
 
   /// No description provided for @bundleAutoRenewLabel.
   ///
   /// In en, this message translates to:
-  /// **'Auto-renew when period ends'**
+  /// **'Repeat this tracking period automatically'**
   String get bundleAutoRenewLabel;
 
   /// No description provided for @onboardingWhyTitle.
   ///
   /// In en, this message translates to:
-  /// **'Accurate Mobile Data Tracking'**
+  /// **'Make your bundle last'**
   String get onboardingWhyTitle;
 
   /// No description provided for @onboardingWhyDesc.
   ///
   /// In en, this message translates to:
-  /// **'MEGA tracks your remaining mobile data and daily safe pace. Lightweight, ad-free, and works completely offline on your device.'**
+  /// **'Set a daily plan and keep some data for essentials. MEGA works offline, without ads or accounts.'**
   String get onboardingWhyDesc;
 
   /// No description provided for @onboardingGrantButton.
@@ -521,7 +521,7 @@ abstract class AppLocalizations {
   /// No description provided for @onboardingUsagePermDesc.
   ///
   /// In en, this message translates to:
-  /// **'To accurately track mobile data and Wi-Fi usage directly from Android.'**
+  /// **'Read Android estimates of mobile and Wi-Fi usage.'**
   String get onboardingUsagePermDesc;
 
   /// No description provided for @onboardingNotifPermTitle.
@@ -551,8 +551,212 @@ abstract class AppLocalizations {
   /// No description provided for @onboardingAutoStartLiveNotice.
   ///
   /// In en, this message translates to:
-  /// **'You can customize or disable the status bar speed meter anytime in Settings.'**
+  /// **'The live speed meter is optional. Turn it on in Settings.'**
   String get onboardingAutoStartLiveNotice;
+
+  /// No description provided for @startError.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not open MEGA storage.'**
+  String get startError;
+
+  /// No description provided for @retry.
+  ///
+  /// In en, this message translates to:
+  /// **'Try again'**
+  String get retry;
+
+  /// No description provided for @refresh.
+  ///
+  /// In en, this message translates to:
+  /// **'Refresh'**
+  String get refresh;
+
+  /// No description provided for @unavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Unavailable'**
+  String get unavailable;
+
+  /// No description provided for @noReading.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for an Android reading'**
+  String get noReading;
+
+  /// No description provided for @delayNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Android estimates across all SIMs. Readings can lag and differ from your carrier.'**
+  String get delayNote;
+
+  /// No description provided for @checked.
+  ///
+  /// In en, this message translates to:
+  /// **'Checked'**
+  String get checked;
+
+  /// No description provided for @used.
+  ///
+  /// In en, this message translates to:
+  /// **'Used'**
+  String get used;
+
+  /// No description provided for @readError.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not read mobile usage. Refresh to retry.'**
+  String get readError;
+
+  /// No description provided for @settingsError.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not open Android settings.'**
+  String get settingsError;
+
+  /// No description provided for @history.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved daily readings'**
+  String get history;
+
+  /// No description provided for @partial.
+  ///
+  /// In en, this message translates to:
+  /// **'Incomplete'**
+  String get partial;
+
+  /// No description provided for @historyDelayed.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved readings may be out of date.'**
+  String get historyDelayed;
+
+  /// No description provided for @noHistory.
+  ///
+  /// In en, this message translates to:
+  /// **'No saved readings yet.'**
+  String get noHistory;
+
+  /// No description provided for @sevenDays.
+  ///
+  /// In en, this message translates to:
+  /// **'7 days'**
+  String get sevenDays;
+
+  /// No description provided for @thirtyDays.
+  ///
+  /// In en, this message translates to:
+  /// **'30 days'**
+  String get thirtyDays;
+
+  /// No description provided for @past.
+  ///
+  /// In en, this message translates to:
+  /// **'Recent bundles'**
+  String get past;
+
+  /// No description provided for @todayLeft.
+  ///
+  /// In en, this message translates to:
+  /// **'Suggested limit for the rest of today'**
+  String get todayLeft;
+
+  /// No description provided for @paceFast.
+  ///
+  /// In en, this message translates to:
+  /// **'Above pace. Save large downloads for Wi-Fi.'**
+  String get paceFast;
+
+  /// No description provided for @paceGood.
+  ///
+  /// In en, this message translates to:
+  /// **'On track for this bundle.'**
+  String get paceGood;
+
+  /// No description provided for @paceZero.
+  ///
+  /// In en, this message translates to:
+  /// **'Android has recorded no usage yet.'**
+  String get paceZero;
+
+  /// No description provided for @atReserve.
+  ///
+  /// In en, this message translates to:
+  /// **'Only your reserve remains. Keep mobile data for essentials.'**
+  String get atReserve;
+
+  /// No description provided for @exhausted.
+  ///
+  /// In en, this message translates to:
+  /// **'Limit reached. Check your carrier before using more.'**
+  String get exhausted;
+
+  /// No description provided for @reserve.
+  ///
+  /// In en, this message translates to:
+  /// **'Reserve for essentials'**
+  String get reserve;
+
+  /// No description provided for @reserveHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'Optional. Excluded from daily suggestions. MEGA cannot block data use.'**
+  String get reserveHelp;
+
+  /// No description provided for @bundleError.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a positive size and a reserve smaller than your bundle.'**
+  String get bundleError;
+
+  /// No description provided for @startDate.
+  ///
+  /// In en, this message translates to:
+  /// **'Start date'**
+  String get startDate;
+
+  /// No description provided for @ends.
+  ///
+  /// In en, this message translates to:
+  /// **'Ends'**
+  String get ends;
+
+  /// No description provided for @renewConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Start tracking a new bundle now and save the previous period? This does not buy data.'**
+  String get renewConfirm;
+
+  /// No description provided for @apps.
+  ///
+  /// In en, this message translates to:
+  /// **'Mobile use by app today'**
+  String get apps;
+
+  /// No description provided for @appsHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap an app to check its mobile data settings and limit background use where available. Android can omit shared or hidden apps.'**
+  String get appsHint;
+
+  /// No description provided for @appsEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'Android has not attributed mobile traffic to any visible app today.'**
+  String get appsEmpty;
+
+  /// No description provided for @notificationMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'Enable notifications in Android settings'**
+  String get notificationMissing;
+
+  /// No description provided for @monitorError.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not start monitoring. Check permissions and try again.'**
+  String get monitorError;
 }
 
 class _AppLocalizationsDelegate

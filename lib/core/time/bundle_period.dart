@@ -1,19 +1,12 @@
 import 'dart:math';
 
-class PaceStatus {
-  final bool willExceed;
-  final int daysDifference;
-  final DateTime estimatedExhaustionDate;
-  final String statusTextAr;
-  final String statusTextEn;
+/// Reserve is a planning preference. It never changes measured traffic.
+class DailyBudget {
+  final int availableToday;
+  final bool aheadOfPace;
+  final bool reserveReached;
 
-  const PaceStatus({
-    required this.willExceed,
-    required this.daysDifference,
-    required this.estimatedExhaustionDate,
-    required this.statusTextAr,
-    required this.statusTextEn,
-  });
+  const DailyBudget(this.availableToday, this.aheadOfPace, this.reserveReached);
 }
 
 class BundlePeriod {
@@ -21,17 +14,13 @@ class BundlePeriod {
   final DateTime end;
   final bool isExpired;
 
-  const BundlePeriod({
-    required this.start,
-    required this.end,
-    required this.isExpired,
-  });
+  const BundlePeriod({required this.start, required this.end, required this.isExpired});
 
   int get validityDays => max(1, end.difference(start).inDays);
 
   int daysLeft(DateTime now) {
     if (isExpired || now.isAfter(end)) return 0;
-    final diffSec = end.difference(now).inSeconds;
+    final diffSec = end.difference(now).inMicroseconds / 1000000;
     if (diffSec <= 0) return 0;
     return max(0, (diffSec / 86400).ceil());
   }
@@ -48,47 +37,30 @@ class BundlePeriod {
     return max(0, remainingBytes ~/ left);
   }
 
-  PaceStatus calculatePace({
-    required int usedBytes,
-    required int totalBytes,
+  DailyBudget? budget({
+    required int total,
+    required int reserve,
+    required int used,
+    required int? today,
     required DateTime now,
   }) {
-    final remainingBytes = max(0, totalBytes - usedBytes);
-    final elapsed = daysElapsed(now);
-    final dailyRate = usedBytes / elapsed;
-
-    if (dailyRate <= 0 || usedBytes == 0) {
-      return PaceStatus(
-        willExceed: false,
-        daysDifference: 0,
-        estimatedExhaustionDate: end,
-        statusTextAr: 'لم يبدأ الاستهلاك الفعلي بعد',
-        statusTextEn: 'No significant usage yet',
-      );
-    }
-
-    final estimatedDaysRemaining = remainingBytes / dailyRate;
-    final exhaustionDate = now.add(Duration(seconds: (estimatedDaysRemaining * 86400).round()));
-
-    if (exhaustionDate.isBefore(end)) {
-      final daysEarly = max(1, end.difference(exhaustionDate).inDays);
-      return PaceStatus(
-        willExceed: true,
-        daysDifference: daysEarly,
-        estimatedExhaustionDate: exhaustionDate,
-        statusTextAr: 'ستنتهي قبل الموعد بـ $daysEarly أيام',
-        statusTextEn: 'Will run out $daysEarly days early',
-      );
-    } else {
-      final formattedDay = '${end.day}/${end.month}';
-      return PaceStatus(
-        willExceed: false,
-        daysDifference: 0,
-        estimatedExhaustionDate: exhaustionDate,
-        statusTextAr: 'على المعدل الحالي تكفيك حتى $formattedDay',
-        statusTextEn: 'At current rate, lasts until $formattedDay',
-      );
-    }
+    if (isExpired || !now.isBefore(end) || now.isBefore(start) || total <= 0) return null;
+    final midnight = DateTime(now.year, now.month, now.day);
+    final from = start.isAfter(midnight) ? start : midnight;
+    final tomorrow = DateTime(now.year, now.month, now.day + 1);
+    final until = end.isBefore(tomorrow) ? end : tomorrow;
+    // First day may start after midnight. Never subtract pre-bundle usage.
+    final spent = from == start ? used : today;
+    if (spent == null || spent > used) return null;
+    final spendable = max(0, total - reserve);
+    final atStart = max(0, spendable - used + spent);
+    // Allocate proportionally across partial first and last days.
+    final target =
+        (atStart * (until.difference(from).inMilliseconds / end.difference(from).inMilliseconds))
+            .floor();
+    final expected =
+        spendable * (now.difference(start).inMilliseconds / end.difference(start).inMilliseconds);
+    return DailyBudget(max(0, target - spent), used > expected, used >= spendable);
   }
 
   static BundlePeriod compute({
@@ -101,11 +73,7 @@ class BundlePeriod {
     final validityDuration = Duration(days: validDays);
 
     if (startMs <= 0) {
-      return BundlePeriod(
-        start: now,
-        end: now.add(validityDuration),
-        isExpired: false,
-      );
+      return BundlePeriod(start: now, end: now.add(validityDuration), isExpired: false);
     }
 
     var periodStart = DateTime.fromMillisecondsSinceEpoch(startMs);
@@ -118,7 +86,7 @@ class BundlePeriod {
       }
       return BundlePeriod(start: periodStart, end: periodEnd, isExpired: false);
     } else {
-      final expired = now.isAfter(periodEnd);
+      final expired = !now.isBefore(periodEnd);
       return BundlePeriod(start: periodStart, end: periodEnd, isExpired: expired);
     }
   }

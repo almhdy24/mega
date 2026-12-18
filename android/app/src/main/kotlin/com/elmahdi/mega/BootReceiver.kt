@@ -13,11 +13,12 @@ class BootReceiver : BroadcastReceiver() {
         if (intent?.action != Intent.ACTION_BOOT_COMPLETED) return
 
         val prefs = Prefs.get(context)
-        val monitorEnabled = prefs.getBoolean(Prefs.KEY_LIVE_MONITOR_ENABLED, true)
-        val startOnBoot = prefs.getBoolean(Prefs.KEY_LIVE_MONITOR_START_BOOT, true)
+        val monitorEnabled = prefs.getBoolean(Prefs.KEY_LIVE_MONITOR_ENABLED, false)
+        val startOnBoot = prefs.getBoolean(Prefs.KEY_LIVE_MONITOR_START_BOOT, false)
 
-        if (monitorEnabled && startOnBoot) {
-            LiveMonitorService.start(context)
+        if (monitorEnabled && startOnBoot && androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled()) {
+            try { LiveMonitorService.start(context) } catch (_: RuntimeException) { // Restricted background start. Retry on next app resume.
+            }
         }
 
         val alertsEnabled = prefs.getBoolean(Prefs.KEY_ALERTS_ENABLED, true)

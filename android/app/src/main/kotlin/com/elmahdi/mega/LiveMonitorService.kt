@@ -22,6 +22,9 @@ import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
+import android.os.PowerManager
+import android.os.SystemClock
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.graphics.drawable.IconCompat
@@ -55,13 +58,11 @@ class LiveMonitorService : Service() {
         }
 
         fun stop(context: Context) {
-            val intent = Intent(context, LiveMonitorService::class.java).apply {
-                action = ACTION_STOP
-            }
-            context.startService(intent)
+            context.stopService(Intent(context, LiveMonitorService::class.java))
         }
 
         fun apply(context: Context) {
+            if (!isRunning) return
             val intent = Intent(context, LiveMonitorService::class.java).apply {
                 action = ACTION_APPLY
             }
@@ -75,16 +76,13 @@ class LiveMonitorService : Service() {
     private var screenReceiver: BroadcastReceiver? = null
     private var isScreenOn = true
 
-    // Sampling state
-    private var lastRxBytes = 0L
-    private var lastTxBytes = 0L
-    private var lastSampleTimeMs = 0L
-
-    // Cached usage
-    private var lastUsageQueryMs = 0L
-    private var cachedTodayMobileBytes = 0L
-    private var cachedBundleRemainingBytes = 0L
-    private var cachedDaysLeft = 0
+    private var previous: SpeedSample? = null
+    private var lastUsageQueryMs: Long? = null
+    private var cachedTodayMobileBytes: Long? = null
+    private var cachedBundleRemainingBytes: Long? = null
+    private var cachedDaysLeft: Int? = null
+    private var arabic = true
+    private var paused = false
 
     // Settings cached
     private var intervalMs = 2000L
@@ -97,9 +95,13 @@ class LiveMonitorService : Service() {
     private val tickRunnable = object : Runnable {
         override fun run() {
             if (!isRunning) return
+            if (!isScreenOn && !isScreenOffUpdate) return
+            if (!NotificationManagerCompat.from(this@LiveMonitorService).areNotificationsEnabled()) {
+                stopSelf()
+                return
+            }
             onTick()
-            val nextDelay = if (!isScreenOn && !isScreenOffUpdate) 300_000L else intervalMs
-            handler?.postDelayed(this, nextDelay)
+            handler?.postDelayed(this, if (paused) 10000L else intervalMs)
         }
     }
 
@@ -117,18 +119,27 @@ class LiveMonitorService : Service() {
 
         registerScreenReceiver()
 
-        // Init traffic baselines
-        val initialTraffic = queryTrafficBytes()
-        lastRxBytes = initialTraffic.first
-        lastTxBytes = initialTraffic.second
-        lastSampleTimeMs = System.currentTimeMillis()
+        isScreenOn = getSystemService(PowerManager::class.java)?.isInteractive == true
+        startForegroundServiceInternal(buildNotification(null))
+        handler?.post(tickRunnable)
+    }
 
-        // Immediate initial notification
-        startForegroundServiceInternal(buildNotification(0L, 0L))
+    private fun resetSampling() {
+        handler?.removeCallbacks(tickRunnable)
+        previous = null
+        lastUsageQueryMs = null
+        cachedTodayMobileBytes = null
+        cachedBundleRemainingBytes = null
+        cachedDaysLeft = null
         handler?.post(tickRunnable)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (!Prefs.get(this).getBoolean(Prefs.KEY_LIVE_MONITOR_ENABLED, false) ||
+            !NotificationManagerCompat.from(this).areNotificationsEnabled()) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
         when (intent?.action) {
             ACTION_STOP -> {
                 // User clicked "Stop" action from notification
@@ -137,8 +148,9 @@ class LiveMonitorService : Service() {
                 stopSelf()
                 return START_NOT_STICKY
             }
-            ACTION_APPLY -> {
+            ACTION_APPLY -> handler?.post {
                 loadSettings()
+                resetSampling()
             }
         }
         return START_STICKY
@@ -146,6 +158,7 @@ class LiveMonitorService : Service() {
 
     private fun loadSettings() {
         val prefs = Prefs.get(this)
+        arabic = prefs.getString("flutter.locale", "ar") != "en"
         val sec = Prefs.getInt(prefs, Prefs.KEY_LIVE_MONITOR_INTERVAL_SEC, 2).coerceIn(1, 10)
         intervalMs = sec * 1000L
 
@@ -167,19 +180,9 @@ class LiveMonitorService : Service() {
         }
         screenReceiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
-                when (intent?.action) {
-                    Intent.ACTION_SCREEN_ON -> {
-                        isScreenOn = true
-                        handler?.removeCallbacks(tickRunnable)
-                        handler?.post(tickRunnable)
-                    }
-                    Intent.ACTION_SCREEN_OFF -> {
-                        isScreenOn = false
-                        if (!isScreenOffUpdate) {
-                            handler?.removeCallbacks(tickRunnable)
-                            handler?.postDelayed(tickRunnable, 300_000L) // Slow 5-min tick
-                        }
-                    }
+                handler?.post {
+                    isScreenOn = intent?.action == Intent.ACTION_SCREEN_ON
+                    resetSampling()
                 }
             }
         }
@@ -187,57 +190,27 @@ class LiveMonitorService : Service() {
     }
 
     private fun onTick() {
+        val elapsed = SystemClock.elapsedRealtime()
         val now = System.currentTimeMillis()
-        val dtSec = (now - lastSampleTimeMs) / 1000.0
-
-        val (currentRx, currentTx) = queryTrafficBytes()
-
-        var rxSpeed = 0L
-        var txSpeed = 0L
-
-        if (dtSec > 0 && lastRxBytes > 0 && currentRx >= lastRxBytes) {
-            rxSpeed = ((currentRx - lastRxBytes) / dtSec).toLong()
-            txSpeed = ((currentTx - lastTxBytes) / dtSec).toLong()
-        }
-
-        lastRxBytes = currentRx
-        lastTxBytes = currentTx
-        lastSampleTimeMs = now
-
-        // Check WiFi hide rule
-        if (isHideOnWifi && isConnectedToWifi()) {
-            return
-        }
-
-        // Refresh usage every 30 seconds
-        if (now - lastUsageQueryMs >= 30_000L || lastUsageQueryMs == 0L) {
-            refreshUsageStats(now)
-            lastUsageQueryMs = now
-        }
-
-        val notification = buildNotification(rxSpeed, txSpeed)
-        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-        manager?.notify(NOTIFICATION_ID, notification)
-    }
-
-    private fun queryTrafficBytes(): Pair<Long, Long> {
-        val rx: Long
-        val tx: Long
-        if (isMobileOnly) {
-            val mRx = TrafficStats.getMobileRxBytes()
-            val mTx = TrafficStats.getMobileTxBytes()
-            if (mRx != TrafficStats.UNSUPPORTED.toLong() && mTx != TrafficStats.UNSUPPORTED.toLong()) {
-                rx = mRx
-                tx = mTx
+        val manager = getSystemService(NotificationManager::class.java) ?: return
+        val pause = isHideOnWifi && isConnectedToWifi()
+        if (pause && paused && lastUsageQueryMs != null) return
+        paused = pause
+        val sample = if (pause) null else try {
+            if (isMobileOnly) {
+                SpeedSample(TrafficStats.getMobileRxBytes(), TrafficStats.getMobileTxBytes(), elapsed)
             } else {
-                rx = TrafficStats.getTotalRxBytes()
-                tx = TrafficStats.getTotalTxBytes()
+                SpeedSample(TrafficStats.getTotalRxBytes(), TrafficStats.getTotalTxBytes(), elapsed)
             }
-        } else {
-            rx = TrafficStats.getTotalRxBytes()
-            tx = TrafficStats.getTotalTxBytes()
+        } catch (_: Exception) { null }
+        val speed = sample?.rateSince(previous)
+        previous = sample
+        if (!pause && (lastUsageQueryMs == null || elapsed - lastUsageQueryMs!! >= 60000L)) {
+            refreshUsageStats(now)
+            lastUsageQueryMs = elapsed
         }
-        return Pair(rx.coerceAtLeast(0L), tx.coerceAtLeast(0L))
+        if (pause) lastUsageQueryMs = elapsed - 60000L
+        if (isRunning) manager.notify(NOTIFICATION_ID, buildNotification(speed))
     }
 
     private fun isConnectedToWifi(): Boolean {
@@ -252,47 +225,39 @@ class LiveMonitorService : Service() {
     }
 
     private fun refreshUsageStats(now: Long) {
-        try {
-            val cal = Calendar.getInstance().apply {
-                timeInMillis = now
-                set(Calendar.HOUR_OF_DAY, 0)
-                set(Calendar.MINUTE, 0)
-                set(Calendar.SECOND, 0)
-                set(Calendar.MILLISECOND, 0)
-            }
-            val startOfDay = cal.timeInMillis
-
-            val range = UsageQuery.range(this, startOfDay, now)
-            val dailyMobile = UsageQuery.parseMobileBytes(range)
-            if (dailyMobile != null) {
-                cachedTodayMobileBytes = dailyMobile
-            }
-
-            // Compute bundle remaining
-            val prefs = Prefs.get(this)
-            val bundleBytes = Prefs.getLong(prefs, Prefs.KEY_BUNDLE_BYTES, 0L)
-            val bundleStartMs = Prefs.getLong(prefs, Prefs.KEY_BUNDLE_START_MS, 0L)
-            val validityDays = Prefs.getInt(prefs, Prefs.KEY_BUNDLE_VALIDITY_DAYS, 30)
-            val autoRenew = prefs.getBoolean(Prefs.KEY_BUNDLE_AUTO_RENEW, true)
-
-            if (bundleBytes > 0 && bundleStartMs > 0) {
-                val period = BundlePeriod.compute(bundleStartMs, validityDays, autoRenew, now)
-                val periodRange = UsageQuery.range(this, period.startMs, now)
-                val periodMobile = UsageQuery.parseMobileBytes(periodRange)
-                if (periodMobile != null) {
-                    cachedBundleRemainingBytes = (bundleBytes - periodMobile).coerceAtLeast(0L)
-                }
-                cachedDaysLeft = period.daysLeft(now)
-            } else {
-                cachedBundleRemainingBytes = 0L
-                cachedDaysLeft = 0
-            }
-        } catch (_: Exception) {}
+        cachedTodayMobileBytes = null
+        cachedBundleRemainingBytes = null
+        cachedDaysLeft = null
+        if (!UsageQuery.hasAccess(this)) return
+        val midnight = Calendar.getInstance().apply {
+            timeInMillis = now
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        cachedTodayMobileBytes = UsageQuery.mobile(this, midnight, now)
+        val prefs = Prefs.get(this)
+        val size = Prefs.getLong(prefs, Prefs.KEY_BUNDLE_BYTES)
+        val start = Prefs.getLong(prefs, Prefs.KEY_BUNDLE_START_MS)
+        if (size <= 0 || start <= 0 || start > now) return
+        val period = BundlePeriod.compute(start,
+            Prefs.getInt(prefs, Prefs.KEY_BUNDLE_VALIDITY_DAYS, 30),
+            prefs.getBoolean(Prefs.KEY_BUNDLE_AUTO_RENEW, true), now)
+        if (period.isExpired) return
+        val used = if (period.startMs == midnight) cachedTodayMobileBytes
+            else UsageQuery.mobile(this, period.startMs, now)
+        cachedBundleRemainingBytes = used?.let { (size - it).coerceAtLeast(0L) }
+        cachedDaysLeft = period.daysLeft(now)
     }
 
-    private fun buildNotification(rxSpeedBytesPerSec: Long, txSpeedBytesPerSec: Long): Notification {
-        val title = formatSpeedTitle(rxSpeedBytesPerSec, txSpeedBytesPerSec)
-        val text = formatUsageText()
+    private fun buildNotification(speed: Pair<Long, Long>?): Notification {
+        val title = when {
+            paused -> if (arabic) "العداد متوقف مؤقتاً على الواي فاي" else "Meter paused on Wi-Fi"
+            speed != null -> formatSpeedTitle(speed.first, speed.second)
+            else -> if (arabic) "بانتظار قراءة السرعة" else "Waiting for speed reading"
+        }
+        val text = if (paused) "MEGA" else formatUsageText()
 
         // Tap opens MainActivity
         val openIntent = Intent(this, MainActivity::class.java).apply {
@@ -319,17 +284,18 @@ class LiveMonitorService : Service() {
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle(title)
             .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setContentIntent(openPending)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setPriority(NotificationCompat.PRIORITY_LOW)
-            .addAction(0, "إيقاف", stopPending)
+            .addAction(0, if (arabic) "إيقاف" else "Stop", stopPending)
 
         // Set Dynamic Icon or Static Icon
-        val totalSpeed = rxSpeedBytesPerSec + txSpeedBytesPerSec
-        if (isDynamicIcon) {
+        if (isDynamicIcon && speed != null) {
+            val totalSpeed = speed.first + speed.second
             val iconText = formatCompactSpeed(totalSpeed)
             val bitmap = createSpeedBitmap(iconText)
             if (bitmap != null) {
@@ -355,12 +321,15 @@ class LiveMonitorService : Service() {
     }
 
     private fun formatUsageText(): String {
-        val todayStr = formatBytes(cachedTodayMobileBytes)
-        if (cachedBundleRemainingBytes > 0) {
-            val remStr = formatBytes(cachedBundleRemainingBytes)
-            return "اليوم $todayStr · متبقي $remStr · $cachedDaysLeft أيام"
-        }
-        return "اليوم $todayStr"
+        val today = cachedTodayMobileBytes?.let { formatBytes(it) }
+            ?: if (arabic) "غير متاح" else "Unavailable"
+        val remaining = cachedBundleRemainingBytes?.let { formatBytes(it) }
+            ?: if (arabic) "غير متاح" else "Unavailable"
+        val days = cachedDaysLeft
+        val usage = if (arabic) "الجوال اليوم ≈ $today" else "Mobile today ≈ $today"
+        if (days == null) return usage
+        return if (arabic) "$usage · المتبقي ≈ $remaining · الأيام $days"
+            else "$usage · Left ≈ $remaining · Days $days"
     }
 
     private fun formatBytes(bytes: Long): String {
@@ -383,11 +352,12 @@ class LiveMonitorService : Service() {
 
     private fun formatCompactSpeed(bytesPerSec: Long): String {
         if (bytesPerSec <= 0) return "0K"
-        val kb = bytesPerSec / 1024.0
+        val kb = if (isBits) bytesPerSec * 8 / 1000.0 else bytesPerSec / 1024.0
+        if (kb < 1) return "<1K"
         return if (kb < 1000) {
             "${kb.toInt()}K"
         } else {
-            val mb = kb / 1024.0
+            val mb = kb / (if (isBits) 1000.0 else 1024.0)
             String.format(Locale.US, "%.1fM", mb)
         }
     }
@@ -417,7 +387,7 @@ class LiveMonitorService : Service() {
 
     private fun startForegroundServiceInternal(notification: Notification) {
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 ServiceCompat.startForeground(
                     this,
                     NOTIFICATION_ID,
@@ -428,9 +398,7 @@ class LiveMonitorService : Service() {
                 startForeground(NOTIFICATION_ID, notification)
             }
         } catch (_: Exception) {
-            try {
-                startForeground(NOTIFICATION_ID, notification)
-            } catch (_: Exception) {}
+            stopSelf()
         }
     }
 
@@ -441,7 +409,7 @@ class LiveMonitorService : Service() {
                 CHANNEL_NAME,
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "عرض عداد السرعة الحي واستهلاك البيانات في شريط الحالة"
+                description = CHANNEL_NAME
                 setShowBadge(false)
                 enableLights(false)
                 enableVibration(false)

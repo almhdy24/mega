@@ -1,5 +1,7 @@
 import 'dart:math';
+
 import 'package:flutter/material.dart';
+
 import '../../../app/theme/colors.dart';
 import '../../../core/format/bytes.dart';
 import '../domain/daily_usage.dart';
@@ -8,11 +10,7 @@ class UsageBarChart extends StatelessWidget {
   final List<DailyUsage> data;
   final bool isArabic;
 
-  const UsageBarChart({
-    super.key,
-    required this.data,
-    this.isArabic = false,
-  });
+  const UsageBarChart({super.key, required this.data, this.isArabic = false});
 
   @override
   Widget build(BuildContext context) {
@@ -37,8 +35,8 @@ class UsageBarChart extends StatelessWidget {
       child: CustomPaint(
         painter: _UsageChartPainter(
           data: data,
-          mobileColor: MegaColors.primary,
-          wifiColor: isDark ? MegaColors.accent.withValues(alpha: 0.8) : MegaColors.primaryLight.withValues(alpha: 0.7),
+          mobileColor: Theme.of(context).colorScheme.primary,
+          wifiColor: MegaColors.accent,
           gridColor: isDark ? MegaColors.outlineDark : MegaColors.outlineLight,
           textColor: isDark ? MegaColors.textMutedDark : MegaColors.textMutedLight,
           isArabic: isArabic,
@@ -81,11 +79,11 @@ class _UsageChartPainter extends CustomPainter {
     // Find max usage across days
     int maxBytes = 0;
     for (final d in data) {
-      final total = d.mobileTotal + d.wifiTotal;
+      final total = d.mobileTotal! + d.wifiTotal!;
       if (total > maxBytes) maxBytes = total;
     }
 
-    if (maxBytes == 0) maxBytes = 100 * 1024 * 1024; // 100 MB default ceiling
+    if (maxBytes == 0) return;
 
     // Draw baseline
     final gridPaint = Paint()
@@ -115,11 +113,7 @@ class _UsageChartPainter extends CustomPainter {
     final midPaint = Paint()
       ..color = gridColor.withValues(alpha: 0.5)
       ..strokeWidth = 0.8;
-    canvas.drawLine(
-      Offset(leftPadding, midY),
-      Offset(size.width - rightPadding, midY),
-      midPaint,
-    );
+    canvas.drawLine(Offset(leftPadding, midY), Offset(size.width - rightPadding, midY), midPaint);
 
     // Bars
     final count = data.length;
@@ -133,8 +127,8 @@ class _UsageChartPainter extends CustomPainter {
       final item = data[i];
       final x = leftPadding + (i * totalBarWidth) + (totalBarWidth - barWidth) / 2;
 
-      final mobileHeight = (item.mobileTotal / maxBytes) * chartHeight;
-      final wifiHeight = (item.wifiTotal / maxBytes) * chartHeight;
+      final mobileHeight = (item.mobileTotal! / maxBytes) * chartHeight;
+      final wifiHeight = (item.wifiTotal! / maxBytes) * chartHeight;
 
       // Draw mobile bar (bottom layer)
       if (mobileHeight > 0) {
@@ -172,8 +166,10 @@ class _UsageChartPainter extends CustomPainter {
           textDirection: TextDirection.ltr,
         )..layout();
 
-        final labelX = (x + barWidth / 2 - labelPainter.width / 2)
-            .clamp(leftPadding, size.width - rightPadding - labelPainter.width);
+        final labelX = (x + barWidth / 2 - labelPainter.width / 2).clamp(
+          leftPadding,
+          size.width - rightPadding - labelPainter.width,
+        );
         labelPainter.paint(canvas, Offset(labelX, baselineY + 5));
       }
     }

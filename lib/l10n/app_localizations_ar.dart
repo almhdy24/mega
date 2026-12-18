@@ -22,7 +22,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get navSettings => 'الإعدادات';
 
   @override
-  String get homeRemaining => 'المتبقي من الباقة';
+  String get homeRemaining => 'المتبقي التقديري';
 
   @override
   String homeOfBundle(String total) {
@@ -55,7 +55,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get homeSetBundle =>
-      'اضبط سعة باقتك وتاريخ بدئها لمتابعة الرصيد المتبقي';
+      'أدخل سعة باقتك ومدتها لتعرف كم يمكنك استخدامه اليوم.';
 
   @override
   String get usageToday => 'اليوم';
@@ -71,7 +71,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get usageMobileUnsupported =>
-      'قراءة استهلاك بيانات الجوال تتطلب أندرويد 10 فأعلى';
+      'يتطلب سجل الجوال في ميقا أندرويد 9 أو أحدث. قد تتوفر قراءات الواي فاي.';
 
   @override
   String get usageWifi => 'واي فاي';
@@ -114,7 +114,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get settingsAlertsDescription =>
-      'تنبيه عند بلوغ 50% و80% و100% من سعة الباقة';
+      'اختر التنبيهات أدناه. قد يتأخر وصولها. تؤجّل التنبيهات غير العاجلة من ٢٢:٠٠ إلى ٧:٠٠.';
 
   @override
   String get settingsTheme => 'المظهر';
@@ -200,17 +200,17 @@ class AppLocalizationsAr extends AppLocalizations {
   String get bundleValidity7Days => '7 أيام (أسبوعي)';
 
   @override
-  String get bundleValidity30Days => '30 يوماً (شهري)';
+  String get bundleValidity30Days => '٣٠ يوماً';
 
   @override
-  String get bundleAutoRenewLabel => 'تجديد تلقائي عند انتهاء المدة';
+  String get bundleAutoRenewLabel => 'كرّر فترة المتابعة تلقائياً';
 
   @override
-  String get onboardingWhyTitle => 'متابعة دقيقة لباقة هاتفك';
+  String get onboardingWhyTitle => 'خطّط لباقتك حتى آخر يوم';
 
   @override
   String get onboardingWhyDesc =>
-      'يعرض ميقا استهلاك بيانات الجوال المتبقي من باقتك ومعدل الصرف اليومي. تطبيق محلي خفيف، بدون إعلانات، وبدون أي اتصال خارجي.';
+      'خطط لاستهلاكك اليومي واترك احتياطياً للضروريات. يعمل ميقا دون إنترنت أو إعلانات أو حسابات.';
 
   @override
   String get onboardingGrantButton => 'منح إذن الوصول للاستهلاك';
@@ -249,7 +249,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get onboardingUsagePermDesc =>
-      'لقراءة استهلاك بيانات الجوال والواي فاي بدقة من نظام أندرويد.';
+      'لقراءة تقديرات أندرويد لاستهلاك بيانات الجوال والواي فاي.';
 
   @override
   String get onboardingNotifPermTitle => 'إذن الإشعارات (اختياري)';
@@ -266,5 +266,116 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get onboardingAutoStartLiveNotice =>
-      'يمكنك التحكم في تشغيل عداد السرعة وتخصيصه دائماً من الإعدادات.';
+      'عداد السرعة اختياري. يمكنك تشغيله من الإعدادات.';
+
+  @override
+  String get startError => 'تعذر فتح مساحة تخزين ميقا.';
+
+  @override
+  String get retry => 'إعادة المحاولة';
+
+  @override
+  String get refresh => 'تحديث';
+
+  @override
+  String get unavailable => 'غير متاح';
+
+  @override
+  String get noReading => 'بانتظار قراءة أندرويد';
+
+  @override
+  String get delayNote =>
+      'تقديرات أندرويد لكل الشرائح. قد تتأخر وتختلف عن حساب المشغّل.';
+
+  @override
+  String get checked => 'آخر تحقق';
+
+  @override
+  String get used => 'المستهلك';
+
+  @override
+  String get readError =>
+      'تعذرت قراءة استهلاك الجوال. حدّث الصفحة للمحاولة مجدداً.';
+
+  @override
+  String get settingsError => 'تعذّر فتح إعدادات أندرويد.';
+
+  @override
+  String get history => 'القراءات اليومية المحفوظة';
+
+  @override
+  String get partial => 'غير مكتمل';
+
+  @override
+  String get historyDelayed => 'قد تكون القراءات المحفوظة قديمة.';
+
+  @override
+  String get noHistory => 'لا توجد قراءات محفوظة بعد.';
+
+  @override
+  String get sevenDays => '٧ أيام';
+
+  @override
+  String get thirtyDays => '٣٠ يوماً';
+
+  @override
+  String get past => 'الباقات السابقة';
+
+  @override
+  String get todayLeft => 'المقترح لبقية اليوم';
+
+  @override
+  String get paceFast =>
+      'استهلاكك أسرع من الخطة. أجّل التنزيلات الكبيرة للواي فاي.';
+
+  @override
+  String get paceGood => 'استهلاكك ضمن الخطة.';
+
+  @override
+  String get paceZero => 'لم يسجّل أندرويد استهلاكاً بعد.';
+
+  @override
+  String get atReserve =>
+      'وصلت إلى الاحتياطي. استخدم بيانات الجوال للضروريات فقط.';
+
+  @override
+  String get exhausted => 'بلغت الحد. تحقق من رصيدك لدى المشغّل قبل المتابعة.';
+
+  @override
+  String get reserve => 'احتياطي للضروريات';
+
+  @override
+  String get reserveHelp =>
+      'اختياري. يُستثنى من الحساب اليومي. لا يمنع ميقا استهلاك البيانات.';
+
+  @override
+  String get bundleError => 'أدخل سعة موجبة واحتياطياً أقل من سعة الباقة.';
+
+  @override
+  String get startDate => 'تاريخ البدء';
+
+  @override
+  String get ends => 'تنتهي في';
+
+  @override
+  String get renewConfirm =>
+      'هل تبدأ متابعة باقة جديدة الآن وتحفظ الفترة السابقة؟ لن يتم شراء بيانات.';
+
+  @override
+  String get apps => 'استهلاك التطبيقات للجوال اليوم';
+
+  @override
+  String get appsHint =>
+      'اضغط على تطبيق لمراجعة بيانات الجوال وتقييد الاستخدام في الخلفية إن أمكن. قد يُخفي أندرويد بعض التطبيقات أو التطبيقات ذات المعرّف المشترك.';
+
+  @override
+  String get appsEmpty =>
+      'لم ينسب أندرويد استهلاك الجوال لأي تطبيق ظاهر اليوم.';
+
+  @override
+  String get notificationMissing => 'فعّل الإشعارات في إعدادات أندرويد';
+
+  @override
+  String get monitorError =>
+      'تعذر تشغيل المراقبة. تحقق من الأذونات ثم حاول مجدداً.';
 }

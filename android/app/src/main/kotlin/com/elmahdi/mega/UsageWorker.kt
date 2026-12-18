@@ -4,7 +4,7 @@ import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import org.json.JSONArray
-import org.json.JSONObject
+import androidx.core.app.NotificationManagerCompat
 import java.util.Calendar
 
 class UsageWorker(
@@ -16,7 +16,7 @@ class UsageWorker(
         val ctx = applicationContext
 
         // 1. Check usage access
-        if (!UsageQuery.hasAccess(ctx)) {
+        if (!UsageQuery.hasAccess(ctx) || !NotificationManagerCompat.from(ctx).areNotificationsEnabled()) {
             return Result.success()
         }
 
@@ -31,7 +31,6 @@ class UsageWorker(
         val bundleStartMs = Prefs.getLong(prefs, Prefs.KEY_BUNDLE_START_MS, 0L)
         val validityDays = Prefs.getInt(prefs, Prefs.KEY_BUNDLE_VALIDITY_DAYS, 30)
         val autoRenew = prefs.getBoolean(Prefs.KEY_BUNDLE_AUTO_RENEW, true)
-        val bundleId = Prefs.getLong(prefs, Prefs.KEY_BUNDLE_ID, 1L)
 
         val now = Calendar.getInstance()
         val nowMs = now.timeInMillis
@@ -40,8 +39,10 @@ class UsageWorker(
         // 3. Compute bundle period
         val bundleInfo = if (bundleBytes > 0 && bundleStartMs > 0) {
             val period = BundlePeriod.compute(bundleStartMs, validityDays, autoRenew, nowMs)
+            if (period.isExpired || period.startMs >= nowMs) return Result.success()
             BundleEvalInfo(
-                id = bundleId,
+                // Stable across Flutter archival and background-only rollover.
+                id = period.startMs,
                 totalBytes = bundleBytes,
                 startMs = period.startMs,
                 endMs = period.endMs,
@@ -51,38 +52,10 @@ class UsageWorker(
             null
         }
 
-        // 4. Query usage
-        val startOfDay = Calendar.getInstance().apply {
-            timeInMillis = nowMs
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }.timeInMillis
-
-        val dailyRange = UsageQuery.range(ctx, startOfDay, nowMs)
-        val todayMobile = UsageQuery.parseMobileBytes(dailyRange) ?: 0L
-
-        val periodMobile = if (bundleInfo != null) {
-            val periodRange = UsageQuery.range(ctx, bundleInfo.startMs, nowMs)
-            UsageQuery.parseMobileBytes(periodRange) ?: 0L
-        } else {
-            0L
-        }
-
-        // Last hour usage
-        val oneHourAgo = nowMs - (3600 * 1000L)
-        val lastHourRange = UsageQuery.range(ctx, oneHourAgo, nowMs)
-        val lastHourMobile = UsageQuery.parseMobileBytes(lastHourRange) ?: 0L
-
-        val snapshot = UsageSnapshotData(
-            todayMobileBytes = todayMobile,
-            periodMobileBytes = periodMobile,
-            lastHourBytes = lastHourMobile
-        )
-
-        // 5. Parse rules
-        val rules = parseAlertRules(prefs.getString(Prefs.KEY_ALERT_RULES, null))
+        if (bundleInfo == null) return Result.success()
+        val periodMobile = UsageQuery.mobile(ctx, bundleInfo.startMs, nowMs) ?: return Result.success()
+        val snapshot = UsageSnapshotData(periodMobileBytes = periodMobile)
+        val rules = parseAlertRules(prefs.getString(Prefs.KEY_ALERT_THRESHOLDS, null))
 
         // 6. Read saved fired state
         val savedFiredState = parseAlertState(prefs)
@@ -96,56 +69,27 @@ class UsageWorker(
             state = savedFiredState,
             currentHour = currentHour,
             quietStartHour = 22,
-            quietEndHour = 7
+            quietEndHour = 7,
+            arabic = prefs.getString("flutter.locale", "ar") != "en"
         )
 
-        // 8. Fire notifications
-        for (alert in alertsToFire) {
-            NotificationHelper.showAlert(ctx, alert)
+        // One relevant alert after a delayed run, even if several limits passed.
+        val highest = alertsToFire.maxByOrNull { it.ruleId.removePrefix("pct_").toInt() }
+        if (highest != null) {
+            if (!NotificationHelper.showAlert(ctx, highest)) return Result.success()
+            saveAlertState(prefs, newState)
         }
-
-        // 9. Persist updated fired state
-        saveAlertState(prefs, newState)
-
         return Result.success()
     }
 
     private fun parseAlertRules(raw: String?): List<AlertRule> {
-        if (raw.isNullOrEmpty()) {
-            return listOf(
-                AlertRule(id = "pct_50", type = "bundle_percent", threshold = 50),
-                AlertRule(id = "pct_80", type = "bundle_percent", threshold = 80),
-                AlertRule(id = "pct_100", type = "bundle_percent", threshold = 100, channel = "urgent"),
-                AlertRule(id = "rem_500mb", type = "bundle_remaining", threshold = 500L * 1024L * 1024L),
-                AlertRule(id = "pace", type = "pace_warning"),
-                AlertRule(id = "exp_24h", type = "expiry_reminder", threshold = 24),
-                AlertRule(id = "exhausted", type = "bundle_exhausted", channel = "urgent")
-            )
-        }
-        return try {
-            val list = mutableListOf<AlertRule>()
-            val arr = JSONArray(raw)
-            for (i in 0 until arr.length()) {
-                val obj = arr.getJSONObject(i)
-                list.add(
-                    AlertRule(
-                        id = obj.optString("id", "rule_$i"),
-                        type = obj.optString("type", "bundle_percent"),
-                        enabled = obj.optBoolean("enabled", true),
-                        threshold = obj.optLong("threshold", 0L),
-                        channel = obj.optString("channel", "alerts"),
-                        target = obj.optString("target", "mobile")
-                    )
-                )
-            }
-            list
+        val percentages = try {
+            val arr = JSONArray(raw ?: "[50,80,100]")
+            (0 until arr.length()).map { arr.getInt(it) }.filter { it in 1..100 }.distinct()
         } catch (_: Exception) {
-            listOf(
-                AlertRule(id = "pct_50", type = "bundle_percent", threshold = 50),
-                AlertRule(id = "pct_80", type = "bundle_percent", threshold = 80),
-                AlertRule(id = "pct_100", type = "bundle_percent", threshold = 100, channel = "urgent")
-            )
+            listOf(50, 80, 100)
         }
+        return percentages.map { AlertRule("pct_$it", "bundle_percent", threshold = it.toLong()) }
     }
 
     private fun parseAlertState(prefs: android.content.SharedPreferences): AlertState {

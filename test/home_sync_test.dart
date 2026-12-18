@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 class MockUsageSource implements UsageSource {
+  UsageResult Function(DateTime, DateTime)? rangeOverride;
   bool accessGranted = true;
   bool shouldFailQuery = false;
   int queryCallCount = 0;
@@ -28,9 +29,6 @@ class MockUsageSource implements UsageSource {
   Future<void> cancelAlertWorker() async {}
 
   @override
-  Future<String> networkType() async => 'mobile';
-
-  @override
   Future<List<AppUsageItem>> queryTopApps({
     required DateTime startLocal,
     required DateTime endLocal,
@@ -43,9 +41,22 @@ class MockUsageSource implements UsageSource {
     if (shouldFailQuery) {
       return const UsageResult.error('Temporary platform failure');
     }
-    final dayKey = DayRange.formatDay(startLocal);
-    final totals = dayData[dayKey] ?? const UsageTotals.zero();
-    if (!totals.mobileSupported) {
+    if (!accessGranted) return const UsageResult.denied();
+    if (rangeOverride != null) return rangeOverride!(startLocal, endLocal);
+    // Each fixture is an event at midnight, inside [start, end).
+    var totals = const UsageTotals.zero();
+    for (final entry in dayData.entries) {
+      final date = DayRange.parseDay(entry.key);
+      if (date.isBefore(startLocal) || !date.isBefore(endLocal)) continue;
+      final value = entry.value;
+      totals = UsageTotals(
+        mobileRx: totals.mobileRx! + value.mobileRx!,
+        mobileTx: totals.mobileTx! + value.mobileTx!,
+        wifiRx: totals.wifiRx! + value.wifiRx!,
+        wifiTx: totals.wifiTx! + value.wifiTx!,
+      );
+    }
+    if (totals.mobileTotal == null) {
       return UsageResult.unsupported(totals);
     }
     return UsageResult.ok(totals);
@@ -107,15 +118,11 @@ void main() {
       settings.bundleStartMs = now.subtract(const Duration(days: 2)).millisecondsSinceEpoch;
       settings.bundleValidityDays = 30;
 
-      final vm = HomeViewModel(
-        usageRepository: usageRepository,
-        settings: settings,
-        usageSource: mockSource,
-      );
+      final vm = HomeViewModel(usageRepository: usageRepository, settings: settings);
 
       // Ensure database is initially empty
       expect(await usageRepository.isUsageEmpty(), isTrue);
-      expect(vm.todayMobileBytes, 0);
+      expect(vm.todayMobileBytes, isNull);
 
       // Refresh Home directly
       await vm.refresh();
@@ -134,34 +141,34 @@ void main() {
       expect(await usageRepository.isUsageEmpty(), isFalse);
     });
 
-    test('Existing snapshots survive failed synchronization without being overwritten by zeros', () async {
-      final now = DateTime.now();
-      final dayKey = DayRange.formatDay(now);
+    test(
+      'Existing snapshots survive failed synchronization without being overwritten by zeros',
+      () async {
+        final now = DateTime.now();
+        final dayKey = DayRange.formatDay(now);
 
-      mockSource.dayData[dayKey] = const UsageTotals(
-        mobileRx: 400 * 1024 * 1024,
-        mobileTx: 100 * 1024 * 1024,
-        wifiRx: 50 * 1024 * 1024,
-        wifiTx: 20 * 1024 * 1024,
-      );
+        mockSource.dayData[dayKey] = const UsageTotals(
+          mobileRx: 400 * 1024 * 1024,
+          mobileTx: 100 * 1024 * 1024,
+          wifiRx: 50 * 1024 * 1024,
+          wifiTx: 20 * 1024 * 1024,
+        );
 
-      final vm = HomeViewModel(
-        usageRepository: usageRepository,
-        settings: settings,
-        usageSource: mockSource,
-      );
+        final vm = HomeViewModel(usageRepository: usageRepository, settings: settings);
 
-      // Initial successful sync
-      await vm.refresh();
-      expect(vm.todayMobileBytes, 500 * 1024 * 1024);
+        // Initial successful sync
+        await vm.refresh();
+        expect(vm.todayMobileBytes, 500 * 1024 * 1024);
 
-      // Simulate a subsequent query failure (e.g. system timeout or platform exception)
-      mockSource.shouldFailQuery = true;
-      await vm.refresh();
+        // Simulate a subsequent query failure (e.g. system timeout or platform exception)
+        mockSource.shouldFailQuery = true;
+        await vm.refresh();
 
-      // Valid cached data must survive and not be zeroed out
-      expect(vm.todayMobileBytes, 500 * 1024 * 1024);
-    });
+        expect(vm.todayMobileBytes, isNull);
+        expect(vm.historyData.last.mobileTotal, 500 * 1024 * 1024);
+        expect(vm.historyDelayed, isTrue);
+      },
+    );
 
     test('Concurrent synchronization requests are deduplicated without crashing', () async {
       final now = DateTime.now();
@@ -174,11 +181,7 @@ void main() {
         wifiTx: 1000,
       );
 
-      final vm = HomeViewModel(
-        usageRepository: usageRepository,
-        settings: settings,
-        usageSource: mockSource,
-      );
+      final vm = HomeViewModel(usageRepository: usageRepository, settings: settings);
 
       // Trigger multiple simultaneous refreshes
       await Future.wait([
@@ -206,11 +209,7 @@ void main() {
       settings.bundleBytes = 10 * 1024 * 1024 * 1024;
       settings.bundleStartMs = now.subtract(const Duration(days: 1)).millisecondsSinceEpoch;
 
-      final vm = HomeViewModel(
-        usageRepository: usageRepository,
-        settings: settings,
-        usageSource: mockSource,
-      );
+      final vm = HomeViewModel(usageRepository: usageRepository, settings: settings);
 
       await vm.refresh();
 
@@ -224,150 +223,144 @@ void main() {
     test('Permission denied is handled gracefully and does not wipe local state', () async {
       mockSource.accessGranted = false;
 
-      final vm = HomeViewModel(
-        usageRepository: usageRepository,
-        settings: settings,
-        usageSource: mockSource,
-      );
+      final vm = HomeViewModel(usageRepository: usageRepository, settings: settings);
 
       await vm.refresh();
 
       expect(vm.hasAccess, isFalse);
-      expect(vm.todayMobileBytes, 0);
+      expect(vm.todayMobileBytes, isNull);
       expect(vm.isLoading, isFalse);
     });
 
-    test('Completed bundle archives actual previous-period mobile usage with Wi-Fi excluded', () async {
-      final now = DateTime.now();
-      // Bundle started 35 days ago with 30-day validity
-      final start35dAgo = now.subtract(const Duration(days: 35));
-      final rollover30dAgo = start35dAgo.add(const Duration(days: 30)); // 5 days ago
+    test(
+      'Completed bundle archives actual previous-period mobile usage with Wi-Fi excluded',
+      () async {
+        final now = DateTime.now();
+        // Bundle started 35 days ago with 30-day validity
+        final start35dAgo = now.subtract(const Duration(days: 35));
+        final rollover30dAgo = start35dAgo.add(const Duration(days: 30)); // 5 days ago
 
-      // Populate usage during completed period (e.g. 20 days ago)
-      final pastDay = DayRange.formatDay(now.subtract(const Duration(days: 20)));
-      mockSource.dayData[pastDay] = const UsageTotals(
-        mobileRx: 1500 * 1024 * 1024,
-        mobileTx: 500 * 1024 * 1024, // 2000 MB mobile
-        wifiRx: 3000 * 1024 * 1024,
-        wifiTx: 1000 * 1024 * 1024, // 4000 MB wifi
-      );
+        // Populate usage during completed period (e.g. 20 days ago)
+        final pastDay = DayRange.formatDay(now.subtract(const Duration(days: 20)));
+        mockSource.dayData[pastDay] = const UsageTotals(
+          mobileRx: 1500 * 1024 * 1024,
+          mobileTx: 500 * 1024 * 1024, // 2000 MB mobile
+          wifiRx: 3000 * 1024 * 1024,
+          wifiTx: 1000 * 1024 * 1024, // 4000 MB wifi
+        );
 
-      // Populate usage in the new active period (today)
-      final todayKey = DayRange.formatDay(now);
-      mockSource.dayData[todayKey] = const UsageTotals(
-        mobileRx: 300 * 1024 * 1024,
-        mobileTx: 100 * 1024 * 1024, // 400 MB mobile
-        wifiRx: 500 * 1024 * 1024,
-        wifiTx: 200 * 1024 * 1024,
-      );
+        // Populate usage in the new active period (today)
+        final todayKey = DayRange.formatDay(now);
+        mockSource.dayData[todayKey] = const UsageTotals(
+          mobileRx: 300 * 1024 * 1024,
+          mobileTx: 100 * 1024 * 1024, // 400 MB mobile
+          wifiRx: 500 * 1024 * 1024,
+          wifiTx: 200 * 1024 * 1024,
+        );
 
-      settings.bundleBytes = 10 * 1024 * 1024 * 1024;
-      settings.bundleStartMs = start35dAgo.millisecondsSinceEpoch;
-      settings.bundleValidityDays = 30;
-      settings.bundleAutoRenew = true;
-      settings.bundleId = 1;
+        settings.bundleBytes = 10 * 1024 * 1024 * 1024;
+        settings.bundleStartMs = start35dAgo.millisecondsSinceEpoch;
+        settings.bundleValidityDays = 30;
+        settings.bundleAutoRenew = true;
+        settings.bundleId = 1;
 
-      final vm = HomeViewModel(
-        usageRepository: usageRepository,
-        settings: settings,
-        usageSource: mockSource,
-      );
+        final vm = HomeViewModel(usageRepository: usageRepository, settings: settings);
 
-      await vm.refresh();
+        await vm.refresh();
 
-      // Settings advanced to the new period
-      expect(settings.bundleStartMs, rollover30dAgo.millisecondsSinceEpoch);
-      expect(settings.bundleId, 2);
+        // Settings advanced to the new period
+        expect(settings.bundleStartMs, rollover30dAgo.millisecondsSinceEpoch);
+        expect(settings.bundleId, 2);
 
-      // Active period usage is only today's usage (400 MB), not including the completed period
-      expect(vm.usedMobileBytes, 400 * 1024 * 1024);
+        // Active period usage is only today's usage (400 MB), not including the completed period
+        expect(vm.usedMobileBytes, 400 * 1024 * 1024);
 
-      // Past bundle archived with exact previous period boundaries and Wi-Fi excluded
-      final pastBundles = await usageRepository.getPastBundles();
-      expect(pastBundles.length, 1);
-      final archived = pastBundles.first;
-      expect(archived.id, 1);
-      expect(archived.startMs, start35dAgo.millisecondsSinceEpoch);
-      expect(archived.endMs, rollover30dAgo.millisecondsSinceEpoch);
-      expect(archived.sizeBytes, 10 * 1024 * 1024 * 1024);
-      // Exactly 2000 MB mobile, 0 Wi-Fi
-      expect(archived.usedBytes, 2000 * 1024 * 1024);
-    });
+        // Past bundle archived with exact previous period boundaries and Wi-Fi excluded
+        final pastBundles = await usageRepository.getPastBundles();
+        expect(pastBundles.length, 1);
+        final archived = pastBundles.first;
+        expect(archived.id, 1);
+        expect(archived.startMs, start35dAgo.millisecondsSinceEpoch);
+        expect(archived.endMs, rollover30dAgo.millisecondsSinceEpoch);
+        expect(archived.sizeBytes, 10 * 1024 * 1024 * 1024);
+        // Exactly 2000 MB mobile, 0 Wi-Fi
+        expect(archived.usedBytes, 2000 * 1024 * 1024);
+      },
+    );
 
-    test('Extended offline: multiple missed bundle cycles archive each period separately', () async {
-      final now = DateTime.now();
-      // Started 70 days ago with 30-day validity:
-      // Period 1: -70d to -40d
-      // Period 2: -40d to -10d
-      // Active Period: -10d to +20d
-      final start70dAgo = now.subtract(const Duration(days: 70));
-      final endPeriod1 = start70dAgo.add(const Duration(days: 30));
-      final endPeriod2 = endPeriod1.add(const Duration(days: 30));
+    test(
+      'Extended offline: multiple missed bundle cycles archive each period separately',
+      () async {
+        final now = DateTime.now();
+        // Started 70 days ago with 30-day validity:
+        // Period 1: -70d to -40d
+        // Period 2: -40d to -10d
+        // Active Period: -10d to +20d
+        final start70dAgo = now.subtract(const Duration(days: 70));
+        final endPeriod1 = start70dAgo.add(const Duration(days: 30));
+        final endPeriod2 = endPeriod1.add(const Duration(days: 30));
 
-      // Pre-existing recorded usage in database for Period 1 (-50d)
-      final p1Day = DayRange.formatDay(now.subtract(const Duration(days: 50)));
-      await db.insert('usage_daily', {
-        'day': p1Day,
-        'mobile_rx': 1000 * 1024 * 1024,
-        'mobile_tx': 500 * 1024 * 1024, // 1500 MB
-        'wifi_rx': 9999,
-        'wifi_tx': 9999,
-        'updated_at': now.millisecondsSinceEpoch,
-      });
+        // Pre-existing recorded usage in database for Period 1 (-50d)
+        final p1Day = DayRange.formatDay(now.subtract(const Duration(days: 50)));
+        await db.insert('usage_daily', {
+          'day': p1Day,
+          'mobile_rx': 1000 * 1024 * 1024,
+          'mobile_tx': 500 * 1024 * 1024, // 1500 MB
+          'wifi_rx': 9999,
+          'wifi_tx': 9999,
+          'updated_at': now.millisecondsSinceEpoch,
+        });
 
-      // Usage in Period 2 (-25d)
-      final p2Day = DayRange.formatDay(now.subtract(const Duration(days: 25)));
-      mockSource.dayData[p2Day] = const UsageTotals(
-        mobileRx: 2000 * 1024 * 1024,
-        mobileTx: 500 * 1024 * 1024, // 2500 MB
-        wifiRx: 8888,
-        wifiTx: 8888,
-      );
+        // Usage in Period 2 (-25d)
+        final p2Day = DayRange.formatDay(now.subtract(const Duration(days: 25)));
+        mockSource.dayData[p2Day] = const UsageTotals(
+          mobileRx: 2000 * 1024 * 1024,
+          mobileTx: 500 * 1024 * 1024, // 2500 MB
+          wifiRx: 8888,
+          wifiTx: 8888,
+        );
 
-      // Usage in active period (today)
-      final todayKey = DayRange.formatDay(now);
-      mockSource.dayData[todayKey] = const UsageTotals(
-        mobileRx: 150 * 1024 * 1024,
-        mobileTx: 50 * 1024 * 1024, // 200 MB
-        wifiRx: 7777,
-        wifiTx: 7777,
-      );
+        // Usage in active period (today)
+        final todayKey = DayRange.formatDay(now);
+        mockSource.dayData[todayKey] = const UsageTotals(
+          mobileRx: 150 * 1024 * 1024,
+          mobileTx: 50 * 1024 * 1024, // 200 MB
+          wifiRx: 7777,
+          wifiTx: 7777,
+        );
 
-      settings.bundleBytes = 5 * 1024 * 1024 * 1024;
-      settings.bundleStartMs = start70dAgo.millisecondsSinceEpoch;
-      settings.bundleValidityDays = 30;
-      settings.bundleAutoRenew = true;
-      settings.bundleId = 10;
+        settings.bundleBytes = 5 * 1024 * 1024 * 1024;
+        settings.bundleStartMs = start70dAgo.millisecondsSinceEpoch;
+        settings.bundleValidityDays = 30;
+        settings.bundleAutoRenew = true;
+        settings.bundleId = 10;
 
-      final vm = HomeViewModel(
-        usageRepository: usageRepository,
-        settings: settings,
-        usageSource: mockSource,
-      );
+        final vm = HomeViewModel(usageRepository: usageRepository, settings: settings);
 
-      await vm.refresh();
+        await vm.refresh();
 
-      // Active start advanced past both completed cycles to endPeriod2 (-10d)
-      expect(settings.bundleStartMs, endPeriod2.millisecondsSinceEpoch);
-      expect(settings.bundleId, 12);
-      expect(vm.usedMobileBytes, 200 * 1024 * 1024);
+        // Active start advanced past both completed cycles to endPeriod2 (-10d)
+        expect(settings.bundleStartMs, endPeriod2.millisecondsSinceEpoch);
+        expect(settings.bundleId, 12);
+        expect(vm.usedMobileBytes, 200 * 1024 * 1024);
 
-      // Both periods archived separately ordered by end_ms DESC
-      final pastBundles = await usageRepository.getPastBundles();
-      expect(pastBundles.length, 2);
+        // Both periods archived separately ordered by end_ms DESC
+        final pastBundles = await usageRepository.getPastBundles();
+        expect(pastBundles.length, 2);
 
-      // Most recent first: Period 2
-      expect(pastBundles[0].id, 11);
-      expect(pastBundles[0].startMs, endPeriod1.millisecondsSinceEpoch);
-      expect(pastBundles[0].endMs, endPeriod2.millisecondsSinceEpoch);
-      expect(pastBundles[0].usedBytes, 2500 * 1024 * 1024);
+        // Most recent first: Period 2
+        expect(pastBundles[0].id, 11);
+        expect(pastBundles[0].startMs, endPeriod1.millisecondsSinceEpoch);
+        expect(pastBundles[0].endMs, endPeriod2.millisecondsSinceEpoch);
+        expect(pastBundles[0].usedBytes, 2500 * 1024 * 1024);
 
-      // Earlier period: Period 1
-      expect(pastBundles[1].id, 10);
-      expect(pastBundles[1].startMs, start70dAgo.millisecondsSinceEpoch);
-      expect(pastBundles[1].endMs, endPeriod1.millisecondsSinceEpoch);
-      expect(pastBundles[1].usedBytes, 1500 * 1024 * 1024);
-    });
+        // Earlier period: Period 1
+        expect(pastBundles[1].id, 10);
+        expect(pastBundles[1].startMs, start70dAgo.millisecondsSinceEpoch);
+        expect(pastBundles[1].endMs, endPeriod1.millisecondsSinceEpoch);
+        expect(pastBundles[1].usedBytes, 1500 * 1024 * 1024);
+      },
+    );
 
     test('Repeated refreshes do not duplicate bundle archives', () async {
       final now = DateTime.now();
@@ -379,11 +372,7 @@ void main() {
       settings.bundleAutoRenew = true;
       settings.bundleId = 1;
 
-      final vm = HomeViewModel(
-        usageRepository: usageRepository,
-        settings: settings,
-        usageSource: mockSource,
-      );
+      final vm = HomeViewModel(usageRepository: usageRepository, settings: settings);
 
       // First refresh executes rollover
       await vm.refresh();
@@ -417,11 +406,7 @@ void main() {
       settings.bundleAutoRenew = true;
       settings.bundleId = 5;
 
-      final vm = HomeViewModel(
-        usageRepository: usageRepository,
-        settings: settings,
-        usageSource: mockSource,
-      );
+      final vm = HomeViewModel(usageRepository: usageRepository, settings: settings);
 
       // Initial refresh to sync usage
       await vm.refresh();
@@ -452,11 +437,7 @@ void main() {
         wifiTx: 0,
       );
 
-      final vm = HomeViewModel(
-        usageRepository: usageRepository,
-        settings: settings,
-        usageSource: mockSource,
-      );
+      final vm = HomeViewModel(usageRepository: usageRepository, settings: settings);
 
       // Start initial refresh
       final f1 = vm.refresh();
@@ -488,11 +469,7 @@ void main() {
       settings.bundleId = 5;
 
       final failingRepo = FailingUsageRepository(db: db, usageSource: mockSource);
-      final vm = HomeViewModel(
-        usageRepository: failingRepo,
-        settings: settings,
-        usageSource: mockSource,
-      );
+      final vm = HomeViewModel(usageRepository: failingRepo, settings: settings);
 
       await vm.refresh();
 
@@ -504,6 +481,43 @@ void main() {
       // No past bundles stored
       final past = await usageRepository.getPastBundles();
       expect(past, isEmpty);
+    });
+
+    test('Midday renewal asks for a precise range, not all of today', () async {
+      final start = DateTime.now().subtract(const Duration(minutes: 10));
+      settings.bundleStartMs = start.millisecondsSinceEpoch;
+      settings.bundleBytes = 1000;
+      mockSource.rangeOverride = (from, until) => UsageResult.ok(
+        UsageTotals(
+          mobileRx: from.millisecondsSinceEpoch == settings.bundleStartMs ? 20 : 600,
+          mobileTx: 5,
+          wifiRx: 9000,
+          wifiTx: 500,
+        ),
+      );
+      final vm = HomeViewModel(usageRepository: usageRepository, settings: settings);
+      await vm.refresh();
+      expect(vm.todayMobileBytes, 605);
+      expect(vm.usedMobileBytes, 25);
+      expect(vm.remainingBytes, 975);
+      mockSource.accessGranted = false;
+      await vm.refresh();
+      expect(vm.usedMobileBytes, isNull);
+      expect(vm.remainingBytes, isNull);
+      expect(vm.budget, isNull);
+      expect(vm.historyData.last.mobileTotal, 605);
+    });
+
+    test('Unsupported mobile never becomes a full bundle', () async {
+      settings.bundleBytes = 500;
+      mockSource.rangeOverride = (_, _) =>
+          const UsageResult.unsupported(UsageTotals(wifiRx: 32, wifiTx: 0));
+      final vm = HomeViewModel(usageRepository: usageRepository, settings: settings);
+      await vm.refresh();
+      expect(vm.todayMobileBytes, isNull);
+      expect(vm.todayWifiBytes, 32);
+      expect(vm.remainingBytes, isNull);
+      expect(vm.historyData.last.mobileTotal, isNull);
     });
 
     test('Chart label collision logic suppresses day 28 collision on 30-day view', () {

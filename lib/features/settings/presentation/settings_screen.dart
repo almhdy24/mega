@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
+
 import '../../../app/theme/colors.dart';
 import '../../../core/platform/live_monitor_channel.dart';
 import '../../../core/prefs/settings_store.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../home/presentation/home_view_model.dart';
-import '../../usage/data/usage_repository.dart';
+import '../../onboarding/presentation/onboarding_sheet.dart';
+import '../../../core/format/bundle_input.dart';
+import '../../../core/format/bytes.dart';
 import 'about_screen.dart';
 import 'live_notification_settings_screen.dart';
 
@@ -18,82 +21,6 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  Future<void> _editBundle(SettingsStore settings, AppLocalizations l10n) async {
-    final currentGb = settings.bundleBytes > 0
-        ? (settings.bundleBytes / (1024 * 1024 * 1024)).toStringAsFixed(1)
-        : '';
-    final controller = TextEditingController(text: currentGb);
-
-    final val = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(l10n.settingsBundleSize),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            TextField(
-              controller: controller,
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              autofocus: true,
-              decoration: InputDecoration(
-                labelText: l10n.commonGb,
-                hintText: 'e.g. 10.0',
-                border: const OutlineInputBorder(),
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text(l10n.commonCancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, controller.text.trim()),
-            style: FilledButton.styleFrom(backgroundColor: MegaColors.primary),
-            child: Text(l10n.commonSave),
-          ),
-        ],
-      ),
-    );
-
-    if (val != null && mounted) {
-      final gb = double.tryParse(val) ?? 0.0;
-      final bytes = (gb * 1024 * 1024 * 1024).round();
-      settings.bundleBytes = bytes;
-      if (bytes > 0 && settings.bundleStartMs <= 0) {
-        settings.bundleStartMs = DateTime.now().millisecondsSinceEpoch;
-      }
-
-      final usageRepo = context.read<UsageRepository>();
-      if (settings.alertsEnabled && bytes > 0) {
-        usageRepo.usageSource.scheduleAlertWorker();
-      } else {
-        usageRepo.usageSource.cancelAlertWorker();
-      }
-      context.read<HomeViewModel>().refresh();
-    }
-  }
-
-  Future<void> _pickStartDate(SettingsStore settings, bool isArabic) async {
-    final current = settings.bundleStartMs > 0
-        ? DateTime.fromMillisecondsSinceEpoch(settings.bundleStartMs)
-        : DateTime.now();
-
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: current,
-      firstDate: DateTime.now().subtract(const Duration(days: 365)),
-      lastDate: DateTime.now().add(const Duration(days: 30)),
-    );
-
-    if (picked != null && mounted) {
-      settings.bundleStartMs = picked.millisecondsSinceEpoch;
-      context.read<HomeViewModel>().refresh();
-    }
-  }
-
   Future<void> _editValidity(SettingsStore settings, bool isArabic) async {
     final selected = await showDialog<int>(
       context: context,
@@ -110,12 +37,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           SimpleDialogOption(
             onPressed: () => Navigator.pop(ctx, 30),
-            child: Text(isArabic ? '30 يوماً (شهري)' : '30 Days (Monthly)'),
+            child: Text(AppLocalizations.of(context)!.bundleValidity30Days),
           ),
           SimpleDialogOption(
             onPressed: () async {
               Navigator.pop(ctx);
-              final controller = TextEditingController(text: settings.bundleValidityDays.toString());
+              final controller = TextEditingController(
+                text: settings.bundleValidityDays.toString(),
+              );
               final custom = await showDialog<int>(
                 context: context,
                 builder: (c) => AlertDialog(
@@ -125,20 +54,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     keyboardType: TextInputType.number,
                     autofocus: true,
                     decoration: InputDecoration(
-                      labelText: isArabic ? 'الأيام' : 'Days',
+                      labelText: isArabic ? 'الأيام (1–365)' : 'Days (1–365)',
                       border: const OutlineInputBorder(),
                     ),
                   ),
                   actions: [
-                    TextButton(onPressed: () => Navigator.pop(c), child: Text(isArabic ? 'إلغاء' : 'Cancel')),
+                    TextButton(
+                      onPressed: () => Navigator.pop(c),
+                      child: Text(isArabic ? 'إلغاء' : 'Cancel'),
+                    ),
                     FilledButton(
-                      onPressed: () => Navigator.pop(c, int.tryParse(controller.text.trim())),
+                      onPressed: () =>
+                          Navigator.pop(c, int.tryParse(normalizeDigits(controller.text.trim()))),
                       child: Text(isArabic ? 'حفظ' : 'Save'),
                     ),
                   ],
                 ),
               );
-              if (custom != null && custom > 0 && mounted) {
+              if (custom != null && custom > 0 && custom <= 365 && mounted) {
                 settings.bundleValidityDays = custom;
                 context.read<HomeViewModel>().refresh();
               }
@@ -161,22 +94,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final isArabic = Localizations.localeOf(context).languageCode == 'ar';
     final settings = context.watch<SettingsStore>();
     final homeVm = context.watch<HomeViewModel>();
-    final usageRepo = context.read<UsageRepository>();
 
     final bundleGb = settings.bundleBytes > 0
-        ? '${(settings.bundleBytes / (1024 * 1024 * 1024)).toStringAsFixed(1)} ${l10n.commonGb}'
+        ? ByteFormatter.format(settings.bundleBytes, isArabic: isArabic)
         : (isArabic ? 'لم يتم ضبط باقة' : 'Not configured');
 
     final startDateStr = settings.bundleStartMs > 0
-        ? DateFormat('d MMMM yyyy', isArabic ? 'ar' : 'en').format(
-            DateTime.fromMillisecondsSinceEpoch(settings.bundleStartMs),
-          )
+        ? DateFormat(
+            'd MMMM yyyy',
+            isArabic ? 'ar' : 'en',
+          ).format(DateTime.fromMillisecondsSinceEpoch(settings.bundleStartMs))
         : (isArabic ? 'غير محدد' : 'Not set');
 
     return Scaffold(
-      appBar: AppBar(
-        title: Text(l10n.navSettings),
-      ),
+      appBar: AppBar(title: Text(l10n.navSettings)),
       body: ListView(
         padding: const EdgeInsetsDirectional.symmetric(vertical: 8),
         children: [
@@ -187,16 +118,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ListTile(
             leading: const Icon(Icons.pie_chart_outline, color: MegaColors.primary),
             title: Text(l10n.settingsBundleSize),
-            subtitle: Text(bundleGb),
+            subtitle: Text(
+              [
+                bundleGb,
+                startDateStr,
+                if (settings.reserveBytes > 0)
+                  '${l10n.reserve} · ${ByteFormatter.format(settings.reserveBytes, isArabic: isArabic)}',
+              ].join(' · '),
+            ),
             trailing: const Icon(Icons.chevron_right),
-            onTap: () => _editBundle(settings, l10n),
-          ),
-          ListTile(
-            leading: const Icon(Icons.calendar_today_outlined, color: MegaColors.primary),
-            title: Text(isArabic ? 'تاريخ بدء الباقة' : 'Start Date'),
-            subtitle: Text(startDateStr),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => _pickStartDate(settings, isArabic),
+            onTap: () => OnboardingSheet.show(context, setupOnly: true),
           ),
           ListTile(
             leading: const Icon(Icons.timelapse_outlined, color: MegaColors.primary),
@@ -211,7 +142,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           SwitchListTile(
             secondary: const Icon(Icons.autorenew, color: MegaColors.primary),
-            title: Text(isArabic ? 'تجديد الباقة تلقائياً' : 'Auto-Renew'),
+            title: Text(l10n.bundleAutoRenewLabel),
             subtitle: Text(
               isArabic
                   ? 'بدء دورة جديدة وأرشفة السابقة عند انتهاء الصلاحية'
@@ -241,13 +172,37 @@ class _SettingsScreenState extends State<SettingsScreen> {
             activeTrackColor: MegaColors.primaryContainerLight,
             onChanged: (val) {
               settings.alertsEnabled = val;
-              if (val && settings.bundleBytes > 0) {
-                usageRepo.usageSource.scheduleAlertWorker();
-              } else {
-                usageRepo.usageSource.cancelAlertWorker();
-              }
+              homeVm.refresh();
             },
           ),
+          if (settings.alertsEnabled)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Wrap(
+                spacing: 8,
+                children: [
+                  for (final threshold in [50, 75, 80, 90, 100])
+                    FilterChip(
+                      label: Text('$threshold%'),
+                      selected: settings.alertThresholds.contains(threshold),
+                      onSelected: (selected) {
+                        final values = settings.alertThresholds.toSet();
+                        selected ? values.add(threshold) : values.remove(threshold);
+                        if (values.isNotEmpty) {
+                          settings.alertThresholds = values.toList();
+                        }
+                      },
+                    ),
+                ],
+              ),
+            ),
+          if (!homeVm.hasNotificationAccess)
+            ListTile(
+              title: Text(l10n.notificationMissing),
+              trailing: const Icon(Icons.open_in_new),
+              onTap: LiveMonitorChannel.openNotificationSettings,
+            ),
+          if (homeVm.monitoringError) ListTile(title: Text(l10n.monitorError)),
           SwitchListTile(
             secondary: const Icon(Icons.speed, color: MegaColors.primary),
             title: Text(l10n.liveNotificationTitle),
@@ -261,6 +216,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 final hasNotif = await LiveMonitorChannel.hasNotificationPermission();
                 if (hasNotif) {
                   await LiveMonitorChannel.start();
+                } else {
+                  await LiveMonitorChannel.openNotificationSettings();
                 }
                 homeVm.refresh();
               } else {
@@ -316,24 +273,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
               homeVm.hasAccess ? l10n.usagePermissionGranted : l10n.usagePermissionMissing,
             ),
             trailing: OutlinedButton(
-              onPressed: () => homeVm.openSettings(),
+              onPressed: () async {
+                try {
+                  await homeVm.openSettings();
+                } catch (_) {
+                  if (mounted) {
+                    ScaffoldMessenger.of(context)
+                        .showSnackBar(SnackBar(content: Text(l10n.settingsError)));
+                  }
+                }
+              },
               child: Text(l10n.usageOpenSettings),
             ),
           ),
           ListTile(
             leading: const Icon(Icons.info_outline, color: MegaColors.primary),
             title: Text(l10n.settingsAbout),
-            subtitle: Text(
-              l10n.settingsAboutDesc,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
+            subtitle: Text(l10n.settingsAboutDesc, maxLines: 1, overflow: TextOverflow.ellipsis),
             trailing: const Icon(Icons.chevron_right),
             onTap: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const AboutScreen()),
-              );
+              Navigator.push(context, MaterialPageRoute(builder: (_) => const AboutScreen()));
             },
           ),
         ],
@@ -402,6 +361,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
     if (code != null) {
       settings.locale = Locale(code);
+      await LiveMonitorChannel.apply();
     }
   }
 

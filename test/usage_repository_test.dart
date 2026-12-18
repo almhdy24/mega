@@ -23,9 +23,6 @@ class MockUsageSource implements UsageSource {
   Future<void> cancelAlertWorker() async {}
 
   @override
-  Future<String> networkType() async => 'wifi';
-
-  @override
   Future<List<AppUsageItem>> queryTopApps({
     required DateTime startLocal,
     required DateTime endLocal,
@@ -36,7 +33,7 @@ class MockUsageSource implements UsageSource {
   Future<UsageResult> queryRange(DateTime startLocal, DateTime endLocal) async {
     final dayKey = DayRange.formatDay(startLocal);
     final totals = dayData[dayKey] ?? const UsageTotals.zero();
-    if (!totals.mobileSupported) {
+    if (totals.mobileTotal == null) {
       return UsageResult.unsupported(totals);
     }
     return UsageResult.ok(totals);
@@ -88,31 +85,34 @@ void main() {
       expect(row.wifiTotal, 3000);
     });
 
-    test('MAX rule: expired history returning 0 does NOT overwrite existing non-zero stored value', () async {
-      final now = DateTime(2026, 5, 20);
-      final dayKey = DayRange.formatDay(now);
+    test(
+      'MAX rule: expired history returning 0 does NOT overwrite existing non-zero stored value',
+      () async {
+        final now = DateTime(2026, 5, 20);
+        final dayKey = DayRange.formatDay(now);
 
-      // Initial query: 50 MB mobile rx
-      mockSource.dayData[dayKey] = const UsageTotals(
-        mobileRx: 50000000,
-        mobileTx: 10000000,
-        wifiRx: 20000000,
-        wifiTx: 5000000,
-      );
-      await repository.syncSnapshots(days: 1, referenceNow: now);
+        // Initial query: 50 MB mobile rx
+        mockSource.dayData[dayKey] = const UsageTotals(
+          mobileRx: 50000000,
+          mobileTx: 10000000,
+          wifiRx: 20000000,
+          wifiTx: 5000000,
+        );
+        await repository.syncSnapshots(days: 1, referenceNow: now);
 
-      // Simulate Android expiring history for this day: queryRange returns 0
-      mockSource.dayData[dayKey] = const UsageTotals.zero();
-      await repository.syncSnapshots(days: 1, referenceNow: now);
+        // Simulate Android expiring history for this day: queryRange returns 0
+        mockSource.dayData[dayKey] = const UsageTotals.zero();
+        await repository.syncSnapshots(days: 1, referenceNow: now);
 
-      // Verify stored row preserved the MAX non-zero value
-      final row = await repository.getUsageForDay(dayKey);
-      expect(row, isNotNull);
-      expect(row!.mobileRx, 50000000);
-      expect(row.mobileTx, 10000000);
-      expect(row.wifiRx, 20000000);
-      expect(row.wifiTx, 5000000);
-    });
+        // Verify stored row preserved the MAX non-zero value
+        final row = await repository.getUsageForDay(dayKey);
+        expect(row, isNotNull);
+        expect(row!.mobileRx, 50000000);
+        expect(row.mobileTx, 10000000);
+        expect(row.wifiRx, 20000000);
+        expect(row.wifiTx, 5000000);
+      },
+    );
 
     test('MAX rule: higher new value replaces existing lower value', () async {
       final now = DateTime(2026, 5, 20);
@@ -142,7 +142,7 @@ void main() {
       expect(row.wifiTx, 400);
     });
 
-    test('getTotalsForRange sums multiple days accurately', () async {
+    test('Only complete days contribute to the partial archive fallback', () async {
       final day1 = DateTime(2026, 5, 1);
       final day2 = DateTime(2026, 5, 2);
 
@@ -161,52 +161,48 @@ void main() {
 
       await repository.syncSnapshots(days: 2, referenceNow: day2);
 
-      final totals = await repository.getTotalsForRange(day1, DateTime(2026, 5, 3));
-      expect(totals.mobileRx, 300);
-      expect(totals.mobileTx, 400);
-      expect(totals.wifiRx, 1500);
-      expect(totals.wifiTx, 1500);
-      expect(totals.mobileTotal, 700);
-      expect(totals.wifiTotal, 3000);
-    });
-    test('handles mobileSupported = false on unsupported Android versions', () async {
-      const unsupported = UsageTotals(
-        mobileRx: 0,
-        mobileTx: 0,
-        wifiRx: 500,
-        wifiTx: 300,
-        mobileSupported: false,
+      expect(await repository.recordedMobile(day1, DateTime(2026, 5, 3)), 700);
+      expect(
+        await repository.recordedMobile(day1.add(const Duration(hours: 12)), DateTime(2026, 5, 3)),
+        500,
       );
-
-      expect(unsupported.mobileSupported, isFalse);
-      expect(unsupported.mobileTotal, 0);
-      expect(unsupported.wifiTotal, 800);
-      expect(unsupported.grandTotal, 800);
-
-      final combined = unsupported + const UsageTotals(
-        mobileRx: 10,
-        mobileTx: 10,
-        wifiRx: 10,
-        wifiTx: 10,
-        mobileSupported: true,
-      );
-      // Combined should preserve unsupported state
-      expect(combined.mobileSupported, isFalse);
+      expect(await repository.recordedMobile(day1, day1.add(const Duration(hours: 1))), isNull);
     });
 
-    test('savePastBundle stores and prunes older entries beyond 6', () async {
+    test('Unsupported mobile remains null while Wi-Fi zero survives', () async {
+      final date = DateTime(2026, 5, 1, 10);
+      mockSource.dayData['2026-05-01'] = const UsageTotals(wifiRx: 0, wifiTx: 0);
+      await repository.syncSnapshots(days: 1, referenceNow: date);
+      final row = await repository.getUsageForDay('2026-05-01');
+      expect(row!.mobileTotal, isNull);
+      expect(row.wifiTotal, 0);
+    });
+
+    test('A corrected pair never combines two unrelated maxima', () async {
+      final date = DateTime(2026, 5, 1, 10);
+      mockSource.dayData['2026-05-01'] = const UsageTotals(mobileRx: 100, mobileTx: 900);
+      await repository.syncSnapshots(days: 1, referenceNow: date);
+      mockSource.dayData['2026-05-01'] = const UsageTotals(mobileRx: 800, mobileTx: 300);
+      await repository.syncSnapshots(days: 1, referenceNow: date);
+      expect((await repository.getUsageForDay('2026-05-01'))!.mobileTotal, 1100);
+    });
+
+    test('savePastBundle keeps older entries beyond the latest 6', () async {
       for (var i = 1; i <= 8; i++) {
-        await repository.savePastBundle(PastBundle(
-          id: i,
-          startMs: i * 100000,
-          endMs: i * 200000,
-          sizeBytes: 10000,
-          usedBytes: 5000,
-        ));
+        await repository.savePastBundle(
+          PastBundle(
+            id: i,
+            startMs: i * 100000,
+            endMs: i * 200000,
+            sizeBytes: 10000,
+            usedBytes: 5000,
+          ),
+        );
       }
 
       final list = await repository.getPastBundles();
       expect(list.length, 6);
+      expect((await repository.getPastBundles(limit: 10)).length, 8);
       expect(list.first.id, 8);
       expect(list.last.id, 3);
     });

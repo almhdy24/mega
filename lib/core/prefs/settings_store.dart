@@ -1,7 +1,9 @@
 import 'dart:convert';
 import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
 import '../time/billing_cycle.dart';
 
 class SettingsStore extends ChangeNotifier {
@@ -9,6 +11,19 @@ class SettingsStore extends ChangeNotifier {
 
   SettingsStore(this._prefs) {
     _migrateLegacyCycleStartDay();
+  }
+
+  int get reserveBytes => _prefs.getInt('reserve_bytes') ?? 0;
+  set reserveBytes(int value) {
+    _prefs.setInt('reserve_bytes', value);
+    notifyListeners();
+  }
+
+  // The notification Stop action also writes this preference natively.
+  Future<void> reloadNativeSettings() async {
+    final previous = liveMonitorEnabled;
+    await _prefs.reload();
+    if (previous != liveMonitorEnabled) notifyListeners();
   }
 
   static const String keyBundleBytes = 'bundle_bytes';
@@ -21,8 +36,6 @@ class SettingsStore extends ChangeNotifier {
   static const String keyAlertsEnabled = 'alerts_enabled';
   static const String keyThemeMode = 'theme_mode';
   static const String keyLocale = 'locale';
-  static const String keyNotifiedCycleStart = 'notified_cycle_start';
-  static const String keyNotifiedThresholds = 'notified_thresholds';
   static const String keyLastFullSyncMs = 'last_full_sync_ms';
 
   // Live Monitor Keys
@@ -32,10 +45,8 @@ class SettingsStore extends ChangeNotifier {
   static const String keyLiveMonitorIconStyle = 'live_monitor_icon_style';
   static const String keyLiveMonitorMobileOnly = 'live_monitor_mobile_only';
   static const String keyLiveMonitorHideOnWifi = 'live_monitor_hide_on_wifi';
-  static const String keyLiveMonitorLockScreen = 'live_monitor_lock_screen';
   static const String keyLiveMonitorScreenOff = 'live_monitor_screen_off';
   static const String keyLiveMonitorStartBoot = 'live_monitor_start_boot';
-  static const String keyLiveMonitorFields = 'live_monitor_fields';
   static const String keyHasSeenOnboarding = 'has_seen_onboarding';
 
   void _migrateLegacyCycleStartDay() {
@@ -80,19 +91,12 @@ class SettingsStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  void renewBundleNow({int? newBytes, int? newValidityDays}) {
+  void renewBundleNow({required int startMs, int? newBytes, int? newValidityDays}) {
     final nextId = bundleId + 1;
     _prefs.setInt(keyBundleId, nextId);
-    _prefs.setInt(keyBundleStartMs, DateTime.now().millisecondsSinceEpoch);
+    _prefs.setInt(keyBundleStartMs, startMs);
     if (newBytes != null) _prefs.setInt(keyBundleBytes, newBytes);
     if (newValidityDays != null) _prefs.setInt(keyBundleValidityDays, max(1, newValidityDays));
-    _prefs.setString(keyNotifiedThresholds, '[]');
-    notifyListeners();
-  }
-
-  int get cycleStartDay => _prefs.getInt(keyCycleStartDay) ?? 1;
-  set cycleStartDay(int value) {
-    _prefs.setInt(keyCycleStartDay, value.clamp(1, 31));
     notifyListeners();
   }
 
@@ -108,7 +112,7 @@ class SettingsStore extends ChangeNotifier {
   }
 
   set alertThresholds(List<int> values) {
-    _prefs.setString(keyAlertThresholds, jsonEncode(values..sort()));
+    _prefs.setString(keyAlertThresholds, jsonEncode(values.toSet().toList()..sort()));
     notifyListeners();
   }
 
@@ -161,7 +165,7 @@ class SettingsStore extends ChangeNotifier {
   }
 
   // Live Monitor Getters / Setters
-  bool get liveMonitorEnabled => _prefs.getBool(keyLiveMonitorEnabled) ?? true;
+  bool get liveMonitorEnabled => _prefs.getBool(keyLiveMonitorEnabled) ?? false;
   set liveMonitorEnabled(bool value) {
     _prefs.setBool(keyLiveMonitorEnabled, value);
     notifyListeners();
@@ -173,13 +177,15 @@ class SettingsStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  String get liveMonitorUnit => _prefs.getString(keyLiveMonitorUnit) ?? 'bytes'; // 'bytes' or 'bits'
+  String get liveMonitorUnit =>
+      _prefs.getString(keyLiveMonitorUnit) ?? 'bytes'; // 'bytes' or 'bits'
   set liveMonitorUnit(String value) {
     _prefs.setString(keyLiveMonitorUnit, value);
     notifyListeners();
   }
 
-  String get liveMonitorIconStyle => _prefs.getString(keyLiveMonitorIconStyle) ?? 'dynamic'; // 'dynamic' or 'static'
+  String get liveMonitorIconStyle =>
+      _prefs.getString(keyLiveMonitorIconStyle) ?? 'dynamic'; // 'dynamic' or 'static'
   set liveMonitorIconStyle(String value) {
     _prefs.setString(keyLiveMonitorIconStyle, value);
     notifyListeners();
@@ -197,74 +203,21 @@ class SettingsStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  String get liveMonitorLockScreen => _prefs.getString(keyLiveMonitorLockScreen) ?? 'public'; // 'public', 'private', 'hidden'
-  set liveMonitorLockScreen(String value) {
-    _prefs.setString(keyLiveMonitorLockScreen, value);
-    notifyListeners();
-  }
-
   bool get liveMonitorScreenOff => _prefs.getBool(keyLiveMonitorScreenOff) ?? false;
   set liveMonitorScreenOff(bool value) {
     _prefs.setBool(keyLiveMonitorScreenOff, value);
     notifyListeners();
   }
 
-  bool get liveMonitorStartBoot => _prefs.getBool(keyLiveMonitorStartBoot) ?? true;
+  bool get liveMonitorStartBoot => _prefs.getBool(keyLiveMonitorStartBoot) ?? false;
   set liveMonitorStartBoot(bool value) {
     _prefs.setBool(keyLiveMonitorStartBoot, value);
     notifyListeners();
-  }
-
-  List<String> get liveMonitorFields {
-    final raw = _prefs.getString(keyLiveMonitorFields);
-    if (raw == null || raw.isEmpty) {
-      return ['speed', 'today', 'remaining', 'days'];
-    }
-    try {
-      return (jsonDecode(raw) as List).cast<String>();
-    } catch (_) {
-      return ['speed', 'today', 'remaining', 'days'];
-    }
-  }
-
-  set liveMonitorFields(List<String> fields) {
-    _prefs.setString(keyLiveMonitorFields, jsonEncode(fields));
-    notifyListeners();
-  }
-
-  int get notifiedCycleStart => _prefs.getInt(keyNotifiedCycleStart) ?? 0;
-  set notifiedCycleStart(int epochMs) {
-    _prefs.setInt(keyNotifiedCycleStart, epochMs);
   }
 
   int get lastFullSyncMs => _prefs.getInt(keyLastFullSyncMs) ?? 0;
   set lastFullSyncMs(int value) {
     _prefs.setInt(keyLastFullSyncMs, value);
     notifyListeners();
-  }
-
-  Set<int> get notifiedThresholds {
-    final raw = _prefs.getString(keyNotifiedThresholds);
-    if (raw == null || raw.isEmpty) return <int>{};
-    try {
-      final list = (jsonDecode(raw) as List).map((e) => e as int).toSet();
-      return list;
-    } catch (_) {
-      return <int>{};
-    }
-  }
-
-  set notifiedThresholds(Set<int> values) {
-    _prefs.setString(keyNotifiedThresholds, jsonEncode(values.toList()..sort()));
-  }
-
-  void markThresholdNotified(int threshold) {
-    final current = notifiedThresholds..add(threshold);
-    notifiedThresholds = current;
-  }
-
-  void resetCycleAlerts(int newCycleStartEpochMs) {
-    notifiedCycleStart = newCycleStartEpochMs;
-    notifiedThresholds = <int>{};
   }
 }

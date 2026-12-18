@@ -24,7 +24,7 @@ object NotificationHelper {
                 "تنبيهات الباقة | Bundle Alerts",
                 NotificationManager.IMPORTANCE_DEFAULT
             ).apply {
-                description = "تنبيهات استهلاك باقة الإنترنت واقتراب النفاذ"
+                description = "تنبيهات الاستهلاك | Usage alerts"
             }
             manager.createNotificationChannel(alertsChannel)
 
@@ -34,38 +34,15 @@ object NotificationHelper {
                 "تنبيهات عاجلة | Urgent Alerts",
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "تنبيهات انتهاء الباقة بالكامل أو الاستهلاك المفاجئ"
+                description = "نفاد الباقة | Bundle exhausted"
                 enableVibration(true)
             }
             manager.createNotificationChannel(urgentChannel)
 
-            // Summary channel (LOW)
-            val summaryChannel = NotificationChannel(
-                CHANNEL_SUMMARY,
-                "الملخص اليومي | Daily Summary",
-                NotificationManager.IMPORTANCE_LOW
-            ).apply {
-                description = "ملخص يومي هادئ لاستهلاك البيانات والمتبقي من الباقة"
-                setShowBadge(false)
-            }
-            manager.createNotificationChannel(summaryChannel)
-
-            // Live channel (LOW)
-            val liveChannel = NotificationChannel(
-                CHANNEL_LIVE,
-                "عداد السرعة الحي | Live Speed",
-                NotificationManager.IMPORTANCE_LOW
-            ).apply {
-                description = "عرض عداد السرعة في شريط الحالة وإشعار مستمر"
-                setShowBadge(false)
-                setSound(null, null)
-                enableVibration(false)
-            }
-            manager.createNotificationChannel(liveChannel)
         }
     }
 
-    fun showAlert(context: Context, alert: AlertToFire) {
+    fun showAlert(context: Context, alert: AlertToFire): Boolean {
         createChannels(context)
 
         val intent = Intent(context, MainActivity::class.java).apply {
@@ -80,7 +57,6 @@ object NotificationHelper {
 
         val channelId = when (alert.channel) {
             "urgent" -> CHANNEL_URGENT
-            "summary" -> CHANNEL_SUMMARY
             else -> CHANNEL_ALERTS
         }
 
@@ -101,18 +77,13 @@ object NotificationHelper {
             .build()
 
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-        manager?.notify(alert.ruleId.hashCode(), notification)
-    }
-
-    fun showThresholdAlert(context: Context, thresholdPct: Int, usedMb: Long, totalMb: Long) {
-        val alert = AlertToFire(
-            ruleId = "threshold_$thresholdPct",
-            type = "bundle_percent",
-            channel = if (thresholdPct >= 100) "urgent" else "alerts",
-            title = if (thresholdPct >= 100) "تنبيه: تم استهلاك 100% من الباقة!" else "تنبيه: تم استهلاك $thresholdPct% من الباقة",
-            body = "استهلكت $usedMb ميجابايت من أصل $totalMb ميجابايت.",
-            isUrgent = thresholdPct >= 100
-        )
-        showAlert(context, alert)
+        if (manager == null || !manager.areNotificationsEnabled() ||
+            manager.getNotificationChannel(channelId)?.importance == NotificationManager.IMPORTANCE_NONE) return false
+        return try {
+            manager.notify(alert.ruleId.hashCode(), notification)
+            true
+        } catch (_: SecurityException) {
+            false
+        }
     }
 }
