@@ -35,6 +35,8 @@ class HomeViewModel extends ChangeNotifier {
   List<PastBundle> pastBundles = const [];
   bool historyDelayed = false;
   bool readingsDelayed = false;
+  (DateTime, int)? _lastDay;
+  (DateTime, int)? _lastCycle;
   bool _renewing = false;
   bool get renewing => _renewing;
   BundlePeriod? period;
@@ -102,6 +104,16 @@ class HomeViewModel extends ChangeNotifier {
     } while (_queued && !_disposed);
   }
 
+  Future<void> setLiveMonitor(bool enable) async {
+    await settings.setLiveMonitorEnabled(enable);
+    if (enable && !await LiveMonitorChannel.hasNotificationPermission()) {
+      await LiveMonitorChannel.openNotificationSettings();
+    } else if (!enable) {
+      await LiveMonitorChannel.stop();
+    }
+    if (!_disposed) await refresh();
+  }
+
   (bool, int)? _scheduled;
   Future<void> updateMonitoring() async {
     hasNotificationAccess = await LiveMonitorChannel.hasNotificationPermission();
@@ -163,11 +175,8 @@ class HomeViewModel extends ChangeNotifier {
       _queued = true;
       return;
     }
-    final previous = checkedAt;
-    final oldUsed = period?.start == current?.start ? usedMobileBytes : null;
-    final oldToday = previous != null && DayRange.startOfDay(previous) == midnight
-        ? todayMobileBytes
-        : null;
+    final oldUsed = _lastCycle?.$1 == current?.start ? _lastCycle?.$2 : null;
+    final oldToday = _lastDay?.$1 == midnight ? _lastDay?.$2 : null;
     period = current;
     checkedAt = now;
     syncStatus = today.status == UsageResultStatus.ok
@@ -195,6 +204,10 @@ class HomeViewModel extends ChangeNotifier {
                 used < todayMobileBytes!))) {
       readingsDelayed = true;
       usedMobileBytes = null;
+    }
+    if (todayMobileBytes != null) _lastDay = (midnight, todayMobileBytes!);
+    if (usedMobileBytes != null && current != null) {
+      _lastCycle = (current.start, usedMobileBytes!);
     }
     // Publish the current reading before backfilling the chart.
     if (!_disposed) notifyListeners();

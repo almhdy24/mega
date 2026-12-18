@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:mega/app/theme/theme.dart';
@@ -59,6 +60,10 @@ void main() {
   setUpAll(() => initializeDateFormatting());
   for (final lang in ['ar', 'en']) {
     testWidgets('Compact home shows budget and hides it on revocation ($lang)', (tester) async {
+      const live = MethodChannel('com.elmahdi.mega/live_monitor');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(live, (_) async => false);
+      addTearDown(() => messenger.setMockMethodCallHandler(live, null));
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(360, 680);
       addTearDown(tester.view.resetPhysicalSize);
@@ -87,14 +92,18 @@ void main() {
           ),
         ),
       );
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(vm.isLoading, isFalse);
       expect(tester.takeException(), isNull);
       expect(find.text(l.todayLeft), findsOneWidget);
       expect(tester.getBottomLeft(find.text(l.todayLeft)).dy, lessThan(560));
       expect(vm.remainingBytes, 99 * 1048576);
       source.allowed = false;
       await vm.refresh();
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(vm.isLoading, isFalse);
       expect(find.text(l.usageAccessRequired), findsOneWidget);
       expect(find.text(l.todayLeft), findsNothing);
       expect(tester.takeException(), isNull);

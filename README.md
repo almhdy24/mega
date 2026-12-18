@@ -7,7 +7,7 @@ MEGA helps you stretch a prepaid mobile bundle until it expires. Enter its size,
 ## Using MEGA
 
 - Grant Usage Access to read device network statistics. Notification access is optional.
-- Enter the size in MB or GB. MEGA uses 1,024 bytes per KB and 1,024 MB per GB. Check your operator's unit conventions. Choose 1, 7 or 30 days or set a custom duration in Settings. Each day is 24 hours. The default start is the time you save. Selecting a date uses local midnight.
+- Enter the size in MB or GB. MEGA uses 1,024 bytes per KB and 1,024 MB per GB. Check your operator's unit conventions. Choose 1, 7 or 30 days or set a custom duration in Settings. Each day is 24 hours. The default start is the time you save. For an existing bundle, select the local activation date and time.
 - If your bundle repeats, enable automatic tracking. Manual renewal closes the previous interval at the earlier of now or expiry. Neither action buys data. Changing the setup edits the current plan.
 - The suggested allowance takes the balance at the start of today, sets aside your reserve, and divides the rest by the time until expiry. It allocates only the part of that time falling today, then subtracts today's in-bundle spending once. Unused allowance is redistributed tomorrow. The pace warning compares the share of spendable data used with the share of time elapsed.
 - Example: with 600 MB left at midnight, 100 MB reserved and five full days left, today's plan starts at 100 MB. After using 40 MB, the suggestion drops to 60 MB. MEGA cannot block traffic or protect the reserve automatically.

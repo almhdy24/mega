@@ -8,7 +8,6 @@ import '../../../core/prefs/settings_store.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../home/presentation/home_view_model.dart';
 import '../../onboarding/presentation/onboarding_sheet.dart';
-import '../../../core/format/bundle_input.dart';
 import '../../../core/format/bytes.dart';
 import 'about_screen.dart';
 import 'live_notification_settings_screen.dart';
@@ -21,73 +20,6 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  Future<void> _editValidity(SettingsStore settings, bool isArabic) async {
-    final selected = await showDialog<int>(
-      context: context,
-      builder: (ctx) => SimpleDialog(
-        title: Text(isArabic ? 'مدة صلاحية الباقة' : 'Bundle Validity Period'),
-        children: [
-          SimpleDialogOption(
-            onPressed: () => Navigator.pop(ctx, 1),
-            child: Text(isArabic ? 'يوم واحد (يومي)' : '1 Day (Daily)'),
-          ),
-          SimpleDialogOption(
-            onPressed: () => Navigator.pop(ctx, 7),
-            child: Text(isArabic ? '7 أيام (أسبوعي)' : '7 Days (Weekly)'),
-          ),
-          SimpleDialogOption(
-            onPressed: () => Navigator.pop(ctx, 30),
-            child: Text(AppLocalizations.of(context)!.bundleValidity30Days),
-          ),
-          SimpleDialogOption(
-            onPressed: () async {
-              Navigator.pop(ctx);
-              final controller = TextEditingController(
-                text: settings.bundleValidityDays.toString(),
-              );
-              final custom = await showDialog<int>(
-                context: context,
-                builder: (c) => AlertDialog(
-                  title: Text(isArabic ? 'مدة مخصصة بالأيام' : 'Custom Days'),
-                  content: TextField(
-                    controller: controller,
-                    keyboardType: TextInputType.number,
-                    autofocus: true,
-                    decoration: InputDecoration(
-                      labelText: isArabic ? 'الأيام (1–365)' : 'Days (1–365)',
-                      border: const OutlineInputBorder(),
-                    ),
-                  ),
-                  actions: [
-                    TextButton(
-                      onPressed: () => Navigator.pop(c),
-                      child: Text(isArabic ? 'إلغاء' : 'Cancel'),
-                    ),
-                    FilledButton(
-                      onPressed: () =>
-                          Navigator.pop(c, int.tryParse(normalizeDigits(controller.text.trim()))),
-                      child: Text(isArabic ? 'حفظ' : 'Save'),
-                    ),
-                  ],
-                ),
-              );
-              if (custom != null && custom > 0 && custom <= 365 && mounted) {
-                settings.bundleValidityDays = custom;
-                context.read<HomeViewModel>().refresh();
-              }
-            },
-            child: Text(isArabic ? 'مدة مخصصة...' : 'Custom Days...'),
-          ),
-        ],
-      ),
-    );
-
-    if (selected != null && mounted) {
-      settings.bundleValidityDays = selected;
-      context.read<HomeViewModel>().refresh();
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
@@ -117,45 +49,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _buildSectionHeader(isArabic ? 'الباقة' : 'Bundle'),
           ListTile(
             leading: const Icon(Icons.pie_chart_outline, color: MegaColors.primary),
-            title: Text(l10n.settingsBundleSize),
+            title: Text(l10n.bundleSetupTitle),
             subtitle: Text(
               [
                 bundleGb,
                 startDateStr,
+                if (settings.bundleBytes > 0) l10n.validityLabel(settings.bundleValidityDays),
                 if (settings.reserveBytes > 0)
                   '${l10n.reserve} · ${ByteFormatter.format(settings.reserveBytes, isArabic: isArabic)}',
               ].join(' · '),
             ),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => OnboardingSheet.show(context, setupOnly: true),
-          ),
-          ListTile(
-            leading: const Icon(Icons.timelapse_outlined, color: MegaColors.primary),
-            title: Text(isArabic ? 'مدة الصلاحية' : 'Validity Period'),
-            subtitle: Text(
-              isArabic
-                  ? '${settings.bundleValidityDays} يوم'
-                  : '${settings.bundleValidityDays} days',
-            ),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => _editValidity(settings, isArabic),
-          ),
-          SwitchListTile(
-            secondary: const Icon(Icons.autorenew, color: MegaColors.primary),
-            title: Text(l10n.bundleAutoRenewLabel),
-            subtitle: Text(
-              isArabic
-                  ? 'بدء دورة جديدة وأرشفة السابقة عند انتهاء الصلاحية'
-                  : 'Start a new cycle automatically when validity expires',
-              style: const TextStyle(fontSize: 11),
-            ),
-            value: settings.bundleAutoRenew,
-            activeThumbColor: MegaColors.primary,
-            activeTrackColor: MegaColors.primaryContainerLight,
-            onChanged: (val) {
-              settings.bundleAutoRenew = val;
-              homeVm.refresh();
-            },
           ),
           const Divider(),
 
@@ -210,21 +115,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             value: settings.liveMonitorEnabled,
             activeThumbColor: MegaColors.primary,
             activeTrackColor: MegaColors.primaryContainerLight,
-            onChanged: (val) async {
-              settings.liveMonitorEnabled = val;
-              if (val) {
-                final hasNotif = await LiveMonitorChannel.hasNotificationPermission();
-                if (hasNotif) {
-                  await LiveMonitorChannel.start();
-                } else {
-                  await LiveMonitorChannel.openNotificationSettings();
-                }
-                homeVm.refresh();
-              } else {
-                await LiveMonitorChannel.stop();
-              }
-              if (mounted) setState(() {});
-            },
+            onChanged: homeVm.setLiveMonitor,
           ),
           ListTile(
             leading: const Icon(Icons.tune, color: MegaColors.primary),
@@ -361,7 +252,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
     if (code != null) {
       settings.locale = Locale(code);
-      await LiveMonitorChannel.apply();
     }
   }
 

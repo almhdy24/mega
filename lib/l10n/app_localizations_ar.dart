@@ -349,7 +349,8 @@ class AppLocalizationsAr extends AppLocalizations {
       'اختياري. يُستثنى من الحساب اليومي. لا يمنع ميقا استهلاك البيانات.';
 
   @override
-  String get bundleError => 'أدخل سعة موجبة واحتياطياً أقل من سعة الباقة.';
+  String get bundleError =>
+      'تحقق من السعة والاحتياطي وعدد الأيام (1–365). يجب أن يكون الاحتياطي أقل من سعة الباقة.';
 
   @override
   String get startDate => 'تاريخ البدء';
@@ -378,4 +379,21 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get monitorError =>
       'تعذر تشغيل المراقبة. تحقق من الأذونات ثم حاول مجدداً.';
+
+  @override
+  String get customDays => 'عدد الأيام (1–365)';
+
+  @override
+  String validityLabel(int count) {
+    return 'مدة الباقة بالأيام $count';
+  }
+
+  @override
+  String get startNow => 'عند الحفظ';
+
+  @override
+  String get futureStart => 'اختر وقتاً لا يتجاوز الوقت الحالي.';
+
+  @override
+  String get readingDelayed => 'تأخرت قراءات أندرويد. أعد التحقق بعد قليل.';
 }

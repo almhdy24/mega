@@ -21,15 +21,6 @@ class LiveMonitorChannel {
     }
   }
 
-  static Future<bool> apply() async {
-    try {
-      final res = await _channel.invokeMethod<bool>('apply');
-      return res ?? false;
-    } catch (_) {
-      return false;
-    }
-  }
-
   static Future<bool> isRunning() async {
     try {
       final res = await _channel.invokeMethod<bool>('isRunning');

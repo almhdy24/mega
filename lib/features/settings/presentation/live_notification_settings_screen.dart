@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../../app/theme/colors.dart';
 import '../../../core/platform/live_monitor_channel.dart';
 import '../../../core/prefs/settings_store.dart';
+import '../../home/presentation/home_view_model.dart';
 import '../../../l10n/app_localizations.dart';
 
 class LiveNotificationSettingsScreen extends StatelessWidget {
@@ -61,18 +62,7 @@ class LiveNotificationSettingsScreen extends StatelessWidget {
               value: settings.liveMonitorEnabled,
               activeThumbColor: MegaColors.primary,
               activeTrackColor: MegaColors.primaryContainerLight,
-              onChanged: (val) async {
-                settings.liveMonitorEnabled = val;
-                if (val) {
-                  if (await LiveMonitorChannel.hasNotificationPermission()) {
-                    await LiveMonitorChannel.start();
-                  } else {
-                    await LiveMonitorChannel.openNotificationSettings();
-                  }
-                } else {
-                  await LiveMonitorChannel.stop();
-                }
-              },
+              onChanged: context.read<HomeViewModel>().setLiveMonitor,
             ),
           ),
           const SizedBox(height: 16),
@@ -109,7 +99,6 @@ class LiveNotificationSettingsScreen extends StatelessWidget {
                     onSelectionChanged: (set) {
                       if (set.isNotEmpty) {
                         settings.liveMonitorIntervalSec = set.first;
-                        LiveMonitorChannel.apply();
                       }
                     },
                     style: ButtonStyle(
@@ -148,7 +137,6 @@ class LiveNotificationSettingsScreen extends StatelessWidget {
                     onSelectionChanged: (set) {
                       if (set.isNotEmpty) {
                         settings.liveMonitorUnit = set.first;
-                        LiveMonitorChannel.apply();
                       }
                     },
                     style: ButtonStyle(
@@ -173,7 +161,6 @@ class LiveNotificationSettingsScreen extends StatelessWidget {
                     activeTrackColor: MegaColors.primaryContainerLight,
                     onChanged: (val) {
                       settings.liveMonitorIconStyle = val ? 'dynamic' : 'static';
-                      LiveMonitorChannel.apply();
                     },
                   ),
                   const Divider(height: 1),
@@ -193,7 +180,6 @@ class LiveNotificationSettingsScreen extends StatelessWidget {
                     activeTrackColor: MegaColors.primaryContainerLight,
                     onChanged: (val) {
                       settings.liveMonitorMobileOnly = val;
-                      LiveMonitorChannel.apply();
                     },
                   ),
                   const Divider(height: 1),
@@ -213,7 +199,6 @@ class LiveNotificationSettingsScreen extends StatelessWidget {
                     activeTrackColor: MegaColors.primaryContainerLight,
                     onChanged: (val) {
                       settings.liveMonitorHideOnWifi = val;
-                      LiveMonitorChannel.apply();
                     },
                   ),
                   const Divider(height: 1),
@@ -237,7 +222,6 @@ class LiveNotificationSettingsScreen extends StatelessWidget {
                     activeTrackColor: MegaColors.primaryContainerLight,
                     onChanged: (val) {
                       settings.liveMonitorScreenOff = val;
-                      LiveMonitorChannel.apply();
                     },
                   ),
                   const Divider(height: 1),
@@ -253,7 +237,6 @@ class LiveNotificationSettingsScreen extends StatelessWidget {
                     activeTrackColor: MegaColors.primaryContainerLight,
                     onChanged: (val) {
                       settings.liveMonitorStartBoot = val;
-                      LiveMonitorChannel.apply();
                     },
                   ),
                 ],

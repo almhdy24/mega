@@ -166,8 +166,8 @@ class SettingsStore extends ChangeNotifier {
 
   // Live Monitor Getters / Setters
   bool get liveMonitorEnabled => _prefs.getBool(keyLiveMonitorEnabled) ?? false;
-  set liveMonitorEnabled(bool value) {
-    _prefs.setBool(keyLiveMonitorEnabled, value);
+  Future<void> setLiveMonitorEnabled(bool value) async {
+    await _prefs.setBool(keyLiveMonitorEnabled, value);
     notifyListeners();
   }
 

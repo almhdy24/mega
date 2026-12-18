@@ -41,14 +41,6 @@ class LiveMonitorPlugin(private val ctx: Context) : MethodChannel.MethodCallHand
                     result.error("STOP_FAILED", t.message, null)
                 }
             }
-            "apply" -> {
-                try {
-                    LiveMonitorService.apply(ctx)
-                    result.success(true)
-                } catch (t: Throwable) {
-                    result.error("APPLY_FAILED", t.message, null)
-                }
-            }
             "isRunning" -> {
                 result.success(LiveMonitorService.isRunning)
             }

@@ -41,13 +41,13 @@ class LiveMonitorService : Service() {
 
         const val ACTION_START = "com.elmahdi.mega.START_MONITOR"
         const val ACTION_STOP = "com.elmahdi.mega.STOP_MONITOR"
-        const val ACTION_APPLY = "com.elmahdi.mega.APPLY_SETTINGS"
 
         @Volatile
         var isRunning: Boolean = false
             private set
 
         fun start(context: Context) {
+            if (!Prefs.get(context).getBoolean(Prefs.KEY_LIVE_MONITOR_ENABLED, false)) return
             val intent = Intent(context, LiveMonitorService::class.java).apply {
                 action = ACTION_START
             }
@@ -62,13 +62,6 @@ class LiveMonitorService : Service() {
             context.stopService(Intent(context, LiveMonitorService::class.java))
         }
 
-        fun apply(context: Context) {
-            if (!isRunning) return
-            val intent = Intent(context, LiveMonitorService::class.java).apply {
-                action = ACTION_APPLY
-            }
-            context.startService(intent)
-        }
     }
 
     private var handlerThread: HandlerThread? = null
@@ -152,18 +145,10 @@ class LiveMonitorService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        when (intent?.action) {
-            ACTION_STOP -> {
-                // User clicked "Stop" action from notification
-                val prefs = Prefs.get(this)
-                prefs.edit().putBoolean(Prefs.KEY_LIVE_MONITOR_ENABLED, false).apply()
-                stopSelf()
-                return START_NOT_STICKY
-            }
-            ACTION_APPLY -> handler?.post {
-                loadSettings()
-                resetSampling()
-            }
+        if (intent?.action == ACTION_STOP) {
+            Prefs.get(this).edit().putBoolean(Prefs.KEY_LIVE_MONITOR_ENABLED, false).apply()
+            stopSelf()
+            return START_NOT_STICKY
         }
         return START_STICKY
     }

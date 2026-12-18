@@ -19,16 +19,4 @@ class ByteFormatter {
       return '${gb.toStringAsFixed(2)} $unit';
     }
   }
-
-  static ({double value, String unit}) parseComponents(int bytes, {bool isArabic = false}) {
-    if (bytes < 1024) {
-      return (value: bytes.toDouble(), unit: isArabic ? 'بايت' : 'B');
-    } else if (bytes < 1024 * 1024) {
-      return (value: bytes / 1024.0, unit: isArabic ? 'كيلوبايت' : 'KB');
-    } else if (bytes < 1024 * 1024 * 1024) {
-      return (value: bytes / (1024.0 * 1024.0), unit: isArabic ? 'ميجابايت' : 'MB');
-    } else {
-      return (value: bytes / (1024.0 * 1024.0 * 1024.0), unit: isArabic ? 'جيجابايت' : 'GB');
-    }
-  }
 }

@@ -33,7 +33,8 @@ class _OnboardingSheetState extends State<OnboardingSheet> {
   // Bundle setup state
   final TextEditingController _sizeController = TextEditingController();
   bool _isGb = true;
-  int _validityDays = 30;
+  final days = TextEditingController(text: '30');
+  int? get _validityDays => int.tryParse(normalizeDigits(days.text.trim()));
   bool _autoRenew = false;
   bool invalid = false;
   final reserve = TextEditingController();
@@ -49,7 +50,7 @@ class _OnboardingSheetState extends State<OnboardingSheet> {
           .toString()
           .replaceFirst(RegExp(r'\.0$'), '');
       if (settings.reserveBytes > 0) reserve.text = (settings.reserveBytes / 1048576).toString();
-      _validityDays = settings.bundleValidityDays;
+      days.text = settings.bundleValidityDays.toString();
       _autoRenew = settings.bundleAutoRenew;
       if (settings.bundleStartMs > 0) {
         start = DateTime.fromMillisecondsSinceEpoch(settings.bundleStartMs);
@@ -59,6 +60,7 @@ class _OnboardingSheetState extends State<OnboardingSheet> {
 
   @override
   void dispose() {
+    days.dispose();
     reserve.dispose();
     _pageController.dispose();
     _sizeController.dispose();
@@ -69,13 +71,20 @@ class _OnboardingSheetState extends State<OnboardingSheet> {
     final settings = context.read<SettingsStore>();
     final bytes = parseBundleBytes(_sizeController.text, gb: _isGb);
     final keep = reserve.text.trim().isEmpty ? 0 : parseBundleBytes(reserve.text);
-    if (bytes == null || bytes <= 0 || keep == null || keep >= bytes) {
+    final validity = _validityDays;
+    if (validity == null ||
+        validity < 1 ||
+        validity > 365 ||
+        bytes == null ||
+        bytes <= 0 ||
+        keep == null ||
+        keep >= bytes) {
       setState(() => invalid = true);
       return;
     }
     settings.bundleBytes = bytes;
     settings.reserveBytes = keep;
-    settings.bundleValidityDays = _validityDays;
+    settings.bundleValidityDays = validity;
     settings.bundleAutoRenew = _autoRenew;
     settings.bundleStartMs = (start ?? DateTime.now()).millisecondsSinceEpoch;
     settings.hasSeenOnboarding = true;
@@ -478,8 +487,11 @@ class _OnboardingSheetState extends State<OnboardingSheet> {
             title: Text(l10n.startDate),
             subtitle: Text(
               start == null
-                  ? l10n.usageToday
-                  : MaterialLocalizations.of(context).formatMediumDate(start!),
+                  ? l10n.startNow
+                  : [
+                      MaterialLocalizations.of(context).formatMediumDate(start!),
+                      TimeOfDay.fromDateTime(start!).format(context),
+                    ].join(' · '),
             ),
             trailing: const Icon(Icons.calendar_today_outlined),
             onTap: () async {
@@ -490,7 +502,21 @@ class _OnboardingSheetState extends State<OnboardingSheet> {
                 lastDate: now,
                 initialDate: start?.isBefore(now) == true ? start : now,
               );
-              if (mounted && picked != null) setState(() => start = picked);
+              if (!context.mounted || picked == null) return;
+              final time = await showTimePicker(
+                context: context,
+                initialTime: TimeOfDay.fromDateTime(start ?? now),
+              );
+              if (!mounted || time == null) return;
+              final date = DateTime(picked.year, picked.month, picked.day, time.hour, time.minute);
+              if (date.isAfter(DateTime.now())) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context)
+                      .showSnackBar(SnackBar(content: Text(l10n.futureStart)));
+                }
+                return;
+              }
+              setState(() => start = date);
             },
           ),
           // Validity
@@ -505,22 +531,30 @@ class _OnboardingSheetState extends State<OnboardingSheet> {
               ChoiceChip(
                 label: Text(l10n.bundleValidity1Day),
                 selected: _validityDays == 1,
-                onSelected: (s) => setState(() => _validityDays = 1),
+                onSelected: (s) => setState(() => days.text = '1'),
               ),
               ChoiceChip(
                 label: Text(l10n.bundleValidity7Days),
                 selected: _validityDays == 7,
-                onSelected: (s) => setState(() => _validityDays = 7),
+                onSelected: (s) => setState(() => days.text = '7'),
               ),
               ChoiceChip(
                 label: Text(l10n.bundleValidity30Days),
                 selected: _validityDays == 30,
-                onSelected: (s) => setState(() => _validityDays = 30),
+                onSelected: (s) => setState(() => days.text = '30'),
               ),
             ],
           ),
           const SizedBox(height: 16),
-          if (![1, 7, 30].contains(_validityDays)) Text('$_validityDays'),
+          TextField(
+            controller: days,
+            keyboardType: TextInputType.number,
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(
+              labelText: l10n.customDays,
+              border: const OutlineInputBorder(),
+            ),
+          ),
           // Auto renew
           SwitchListTile(
             title: Text(l10n.bundleAutoRenewLabel, style: const TextStyle(fontSize: 14)),

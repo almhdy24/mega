@@ -520,6 +520,29 @@ void main() {
       expect(vm.historyData.last.mobileTotal, isNull);
     });
 
+    test('A regressing Android sample withholds current spending guidance', () async {
+      final now = DateTime.now();
+      settings.bundleBytes = 5000;
+      settings.bundleStartMs = now.subtract(const Duration(days: 2)).millisecondsSinceEpoch;
+      mockSource.dayData[DayRange.formatDay(now)] = const UsageTotals(
+        mobileRx: 100,
+        mobileTx: 50,
+        wifiRx: 0,
+        wifiTx: 0,
+      );
+      final vm = HomeViewModel(usageRepository: usageRepository, settings: settings);
+      await vm.refresh();
+      expect(vm.remainingBytes, 4850);
+      mockSource.dayData.clear();
+      await vm.refresh();
+      expect(vm.readingsDelayed, isTrue);
+      await vm.refresh();
+      expect(vm.readingsDelayed, isTrue);
+      expect(vm.historyData.last.mobileTotal, 150);
+      expect(vm.remainingBytes, isNull);
+      expect(vm.budget, isNull);
+    });
+
     test('Chart label collision logic suppresses day 28 collision on 30-day view', () {
       bool shouldDrawLabel(int i, int count) {
         final isBoundary = (i == 0 || i == count - 1);

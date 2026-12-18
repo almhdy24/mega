@@ -346,7 +346,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get bundleError =>
-      'Enter a positive size and a reserve smaller than your bundle.';
+      'Check the size, reserve and number of days (1–365). The reserve must be smaller than the bundle.';
 
   @override
   String get startDate => 'Start date';
@@ -375,4 +375,22 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get monitorError =>
       'Could not start monitoring. Check permissions and try again.';
+
+  @override
+  String get customDays => 'Days (1–365)';
+
+  @override
+  String validityLabel(int count) {
+    return 'Validity in days · $count';
+  }
+
+  @override
+  String get startNow => 'When saved';
+
+  @override
+  String get futureStart => 'Choose a start time that has already passed.';
+
+  @override
+  String get readingDelayed =>
+      'Android readings are delayed. Check again shortly.';
 }

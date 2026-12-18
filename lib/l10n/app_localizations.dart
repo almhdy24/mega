@@ -707,7 +707,7 @@ abstract class AppLocalizations {
   /// No description provided for @bundleError.
   ///
   /// In en, this message translates to:
-  /// **'Enter a positive size and a reserve smaller than your bundle.'**
+  /// **'Check the size, reserve and number of days (1–365). The reserve must be smaller than the bundle.'**
   String get bundleError;
 
   /// No description provided for @startDate.
@@ -757,6 +757,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Could not start monitoring. Check permissions and try again.'**
   String get monitorError;
+
+  /// No description provided for @customDays.
+  ///
+  /// In en, this message translates to:
+  /// **'Days (1–365)'**
+  String get customDays;
+
+  /// No description provided for @validityLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Validity in days · {count}'**
+  String validityLabel(int count);
+
+  /// No description provided for @startNow.
+  ///
+  /// In en, this message translates to:
+  /// **'When saved'**
+  String get startNow;
+
+  /// No description provided for @futureStart.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a start time that has already passed.'**
+  String get futureStart;
+
+  /// No description provided for @readingDelayed.
+  ///
+  /// In en, this message translates to:
+  /// **'Android readings are delayed. Check again shortly.'**
+  String get readingDelayed;
 }
 
 class _AppLocalizationsDelegate

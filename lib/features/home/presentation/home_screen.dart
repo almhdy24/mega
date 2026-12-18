@@ -198,7 +198,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             ] else if (status == UsageResultStatus.unsupported)
               Text(l.usageMobileUnsupported)
             else if (vm.readingsDelayed)
-              Text(l.noReading)
+              Text(l.readingDelayed)
             else if (status == UsageResultStatus.error)
               Text(l.readError, style: TextStyle(color: colors.error)),
 

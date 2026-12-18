@@ -223,4 +223,19 @@ class AlertEvaluatorTest {
         assertEquals("exh", alerts3[0].ruleId)
         assertEquals(1_000L + 7 * 3600 * 1000L, state3.lastExhaustedRemindMs)
     }
+
+    @Test
+    fun quietThresholdIsStillAvailableInTheMorning() {
+        val rules = listOf(AlertRule("pct_75", "bundle_percent", threshold = 75))
+        val bundle = BundleEvalInfo(1, 1000, 1, 10000, 1)
+        val snapshot = UsageSnapshotData(periodMobileBytes = 800)
+        val (night, state) = AlertEvaluator.evaluate(
+            snapshot, bundle, rules, 100, AlertState(), 23, 22, 7, arabic = false
+        )
+        assertTrue(night.isEmpty())
+        val (morning, _) = AlertEvaluator.evaluate(
+            snapshot, bundle, rules, 200, state, 8, 22, 7, arabic = false
+        )
+        assertEquals("80% of bundle used", morning.single().title)
+    }
 }

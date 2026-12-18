@@ -127,7 +127,7 @@
   "exhausted": "Limit reached. Check your carrier before using more.",
   "reserve": "Reserve for essentials",
   "reserveHelp": "Optional. Excluded from daily suggestions. MEGA cannot block data use.",
-  "bundleError": "Enter a positive size and a reserve smaller than your bundle.",
+  "bundleError": "Check the size, reserve and number of days (1–365). The reserve must be smaller than the bundle.",
   "startDate": "Start date",
   "ends": "Ends",
   "renewConfirm": "Start tracking a new bundle now and save the previous period? This does not buy data.",
@@ -135,5 +135,17 @@
   "appsHint": "Tap an app to check its mobile data settings and limit background use where available. Android can omit shared or hidden apps.",
   "appsEmpty": "Android has not attributed mobile traffic to any visible app today.",
   "notificationMissing": "Enable notifications in Android settings",
-  "monitorError": "Could not start monitoring. Check permissions and try again."
+  "monitorError": "Could not start monitoring. Check permissions and try again.",
+  "customDays": "Days (1–365)",
+  "validityLabel": "Validity in days · {count}",
+  "@validityLabel": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "startNow": "When saved",
+  "futureStart": "Choose a start time that has already passed.",
+  "readingDelayed": "Android readings are delayed. Check again shortly."
 }
